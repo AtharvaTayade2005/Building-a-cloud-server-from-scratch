@@ -187,3 +187,16 @@ More checks:
 Still open: VM 101 was on pve1 at 2.3a and during the backup, and is now listed on pve3, with no
 migration task recorded today. Next check: which node actually runs VM 101's process (`kvm -id 101`),
 to make sure it runs on exactly one node.
+
+Process check (read-only):
+
+| Node | `pgrep -af "kvm -id 101 "` | `qm status 101` |
+|------|----------------------------|-----------------|
+| pve1 | no output | n/a |
+| pve3 | one `/usr/bin/kvm -id 101 -name test-vm ...` process (disk `vmpool/vm-101-disk-0`, MAC `BC:24:11:09:FD:44`) | `running` |
+
+**Passed:** VM 101 runs on exactly one node (pve3), and its config is on the same node. No risk of
+two copies writing to the same disk.
+
+How it moved from pve1 (2.3a, re-checked from the screenshot) to pve3 is still unexplained: no
+migration task today in pve1's task files. Optional: check the VM 101 task history on pve1 and pve3.
