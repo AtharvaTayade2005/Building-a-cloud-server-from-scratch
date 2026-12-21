@@ -150,3 +150,15 @@ from, whether another device uses it, and whether VM 101 should be disconnected 
 assigns an IP.
 
 Step 2.3d (delete VM 901) is on hold until it's clear which VM is which.
+
+Follow-up checks:
+
+| Check | Result |
+|-------|--------|
+| `qm config 101` on pve1 | **`Configuration file 'nodes/pve1/qemu-server/101.conf' does not exist`**. At 2.3a, VM 101 was on pve1 |
+| `nmcli ... con show ens18` (inside the VM) | `ipv4.method: manual`, an address on the management subnet set **by hand**, gateway = the subnet gateway |
+| `ip neigh show <address>` | not run yet |
+
+**Stopped.** VM 101's config is no longer on pve1: it was either moved to another node or removed.
+The VM 101 backup from 12:07 on cephfs is untouched, so VM 101 can be restored if needed.
+Nothing is to be deleted (including VM 901) until it's clear what happened.
