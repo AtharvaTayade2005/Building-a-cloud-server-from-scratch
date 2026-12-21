@@ -5,7 +5,7 @@ No IPs, tokens or passwords are recorded here.
 
 ## Shared base
 
-### Step 2.1: Check CephFS (Stage 2, "Check the shared folder"). 21 Dec 2026. **Partial: stopped**
+### Step 2.1: Check CephFS (Stage 2, "Check the shared folder"). 21 Dec 2026. **Passed after fix**
 
 Commands (pve1, read-only): `ceph -s`, `ceph fs status`, `pvesm status`
 
@@ -26,5 +26,15 @@ Capacity at this point: 13 GiB used of 33 TiB raw; about 10.3 TiB available per 
 ISOs stored there, is unavailable until pve1 is back. The VM disks on `vmpool` (RBD) are not
 affected, because RBD doesn't use an MDS.
 
-**Proposed fix (awaiting approval):** create a standby MDS on pve3 and on pve4 with
-`pveceph mds create`. This adds a service and deletes nothing. Then re-run the three checks.
+**Fix (approved and run):** `pveceph mds create` on pve3, checked (`mds: 1/1 daemons up, 1 standby`),
+then on pve4. Both printed "starting service 'ceph-mds@<node>.service'" with no errors.
+
+**Re-check result:**
+
+| Check | Result | OK? |
+|-------|--------|-----|
+| `ceph -s` health | `HEALTH_OK`, 97/97 PGs `active+clean` | Yes |
+| MDS | `mds: 1/1 daemons up, 2 standby` | Yes |
+| `ceph fs status` | pve1 `active`; STANDBY MDS: pve4, pve3 | Yes |
+
+CephFS now keeps working if any one node goes down: a standby takes over as the active MDS.
