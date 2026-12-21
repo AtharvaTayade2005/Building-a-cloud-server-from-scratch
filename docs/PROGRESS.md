@@ -106,3 +106,22 @@ network) before many student VMs are backed up nightly.
 
 Check (read-only): `ls -lh /mnt/pve/cephfs/dump/`: the `.vma.zst` archive (2.1G; `ls -h` rounds
 up) and its `.log` (3.0K), both dated Dec 21 12:15.
+
+### Step 2.3c: Restore VM 101's backup as VM 901. 21 Dec 2026. **Restore done (ran twice); continuing**
+
+Command (approved, pve1):
+`qmrestore /mnt/pve/cephfs/dump/vzdump-qemu-101-2026_12_21-12_07_09.vma.zst 901 --storage vmpool --unique 1`
+
+What happened: the command ran **twice**, most likely a double paste. The first run restored VM 901;
+the second refused with `VM 901 already exists on node 'pve1'` and changed nothing.
+
+Read-only checks on VM 901:
+
+| Check | Result | Meaning |
+|-------|--------|---------|
+| `qm config 901` | `name: test-vm`, `scsi0: vmpool:vm-901-disk-0,...,size=32G`, `cpu: host`, 2 cores, 4096 MB, no `lock:` line | Complete restore, not in progress |
+| `meta` | `rtime` = 21 Dec 2026 12:18:10 IST (`ctime` 17 Dec is VM 101's original creation, carried over) | Restored 3 minutes after the backup finished |
+| `net0` | still present, new MAC (`--unique 1`) | To be removed next |
+| `qm status 901` | `stopped` | A restore doesn't start the VM |
+| `rbd ls vmpool` | `vm-101-disk-0`, `vm-901-disk-0` | The copy has its own disk; VM 101's disk is untouched |
+| `grep ... /var/log/pve/tasks/index` | `binary file matches` (needs `grep -a`) | Re-run pending |
