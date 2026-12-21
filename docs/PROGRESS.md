@@ -200,3 +200,14 @@ two copies writing to the same disk.
 
 How it moved from pve1 (2.3a, re-checked from the screenshot) to pve3 is still unexplained: no
 migration task today in pve1's task files. Optional: check the VM 101 task history on pve1 and pve3.
+
+### VM 101 network disconnected until the admin assigns an IP. 21 Dec 2026. **Passed**
+
+Change (approved, web UI): pve3 → VM 101 → Hardware → Network Device (net0) → Edit → **Disconnect**.
+
+Check (pve1, read-only): `grep net0 /etc/pve/nodes/pve3/qemu-server/101.conf` →
+`net0: virtio=BC:24:11:09:FD:44,bridge=vmbr0,firewall=1,link_down=1`
+
+VM 101 keeps running, but it's off the network, so its hand-set address can't clash with another
+device. Undo: untick Disconnect, once the admin has assigned a VM address and it has been set with
+`nmcli` inside the VM.
