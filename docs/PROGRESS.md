@@ -251,3 +251,17 @@ Identical, so the off-cluster copy is complete and undamaged.
 Open items from this step: VM 101 is on pve3 (how it moved there today is unexplained) and its
 network is disconnected until the admin assigns a VM IP. VM 101's root password was reset; keep it
 outside the repo.
+
+## Shared base step 3: Network for PVMSS (VXLAN zone `pilot`, VNet `labnet`)
+
+### Step 3.0: Pre-checks before the SDN change. 21 Dec 2026. **pve1 passed; pve3, pve4 pending**
+
+| Check (pve1, read-only) | Result |
+|-------------------------|--------|
+| `pvesh get /cluster/sdn/zones` | empty, no zones yet |
+| `pvesh get /cluster/sdn/vnets` | empty, no VNets yet |
+| `grep -n "interfaces.d" /etc/network/interfaces` | line 29: `source /etc/network/interfaces.d/*` |
+| `ifquery --check -a` | all `[pass]`: `lo`, `nic1` (static, private /24), `vmbr0` (bridge-ports `nic0`, management address) |
+
+Finding: `nic1` already has a static private address, so a second network on nic1 exists on pve1.
+The older notes said nic1 was "not set". To confirm on pve3 and pve4, and update the docs.
