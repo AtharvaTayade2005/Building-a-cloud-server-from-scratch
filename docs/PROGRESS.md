@@ -38,3 +38,15 @@ then on pve4. Both printed "starting service 'ceph-mds@<node>.service'" with no 
 | `ceph fs status` | pve1 `active`; STANDBY MDS: pve4, pve3 | Yes |
 
 CephFS now keeps working if any one node goes down: a standby takes over as the active MDS.
+
+### Step 2.2a: `cephfs` storage accepts backups. 21 Dec 2026. **Passed**
+
+Command (pve1, read-only): `grep -A6 '^cephfs:' /etc/pve/storage.cfg`
+
+| Setting | Result |
+|---------|--------|
+| path | `/mnt/pve/cephfs` |
+| content | `snippets,iso,import,vztmpl,backup`: includes **backup** |
+| fs-name | `cephfs` |
+
+No change was needed. Next: create the nightly backup job (2.2b).
