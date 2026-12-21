@@ -254,7 +254,7 @@ outside the repo.
 
 ## Shared base step 3: Network for PVMSS (VXLAN zone `pilot`, VNet `labnet`)
 
-### Step 3.0: Pre-checks before the SDN change. 21 Dec 2026. **pve1 passed; pve3, pve4 pending**
+### Step 3.0: Pre-checks before the SDN change. 21 Dec 2026. **pve1, pve3 passed; pve4 pending**
 
 | Check (pve1, read-only) | Result |
 |-------------------------|--------|
@@ -265,3 +265,12 @@ outside the repo.
 
 Finding: `nic1` already has a static private address, so a second network on nic1 exists on pve1.
 The older notes said nic1 was "not set". To confirm on pve3 and pve4, and update the docs.
+
+| Check (pve3, read-only) | Result |
+|-------------------------|--------|
+| `grep -n "interfaces.d" ...` | line 29: `source /etc/network/interfaces.d/*` |
+| `ifquery --check -a` | all `[pass]`: `lo`, `nic1` (static, same private /24 as pve1), `vmbr0` (bridge-ports `nic0` + `fwpr101p0`) |
+
+- `fwpr101p0` is VM 101's firewall port on `vmbr0`, which confirms again that VM 101 runs on pve3.
+- pve3's management address answers the old open question about which of pve3/pve4 has which
+  address (the mapping is recorded outside this file).
