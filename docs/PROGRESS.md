@@ -226,3 +226,28 @@ VM 101, its disk, the backup file and the nightly job are unchanged.
 
 **Restore test summary (2.3):** backup taken (2.03 GB, 8.5 min), restored as a copy (about 9.5 min, task
 OK), copy started without a network card, copy deleted. The login test on the copy was skipped.
+
+### Step 2.4: One backup copy off the cluster. 21 Dec 2026. **Passed**
+
+Copied with `scp` (run on the laptop; read-only on the server) into a `pve-backups` folder in the
+author's Windows profile, **outside** the Git project: the VM 101 `.vma.zst` archive and its `.log`.
+
+| Where | SHA256 of `vzdump-qemu-101-2026_12_21-12_07_09.vma.zst` |
+|-------|-----------------------------------------------------------|
+| pve1 (`sha256sum`) | `88c8ca2cdd25e8c7bc71bc5232af05d414c87a3bbc85df8767e4a79320675285` |
+| laptop (`certutil -hashfile ... SHA256`) | `88c8ca2cdd25e8c7bc71bc5232af05d414c87a3bbc85df8767e4a79320675285` |
+
+Identical, so the off-cluster copy is complete and undamaged.
+
+### Shared base step 2 (Backups): **Done**
+
+| Plan item | Status |
+|-----------|--------|
+| CephFS (with standby MDS) | Done (2.1) |
+| Nightly job: 02:00, all VMs, snapshot, zstd, keep 3, to `cephfs` | Done (2.2) |
+| Restore test | Done (2.3); restore and boot verified, login on the copy skipped |
+| One copy off the cluster | Done (2.4) |
+
+Open items from this step: VM 101 is on pve3 (how it moved there today is unexplained) and its
+network is disconnected until the admin assigns a VM IP. VM 101's root password was reset; keep it
+outside the repo.
