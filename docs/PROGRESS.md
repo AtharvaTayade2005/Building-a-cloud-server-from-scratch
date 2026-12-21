@@ -132,4 +132,4 @@ Then (approved, pve1): `qm set 901 --delete net0` → `update VM 901: -delete ne
 |-------|--------|-----|
 | `qm status 901` | `status: running` | Yes |
 | `qm config 901` | `boot: order=ide2;scsi0`, `scsi0: vmpool:vm-901-disk-0`, **no `net0`** | Yes |
-| Console login + `hostname` | pending | |
+| Console login + `hostname` | blocked: VM 101's login password isn't remembered (the copy has the same one) | Pending |
