@@ -85,3 +85,21 @@ Command (pve1, read-only): `ls /etc/pve/nodes/*/qemu-server/`
 
 VM 101 runs on **pve1**, so the backup and restore test run there. No `901.conf` exists, so the
 restore can't overwrite anything. The old Ubuntu VM 100 no longer exists.
+
+### Step 2.3b: Manual backup of VM 101 to cephfs. 21 Dec 2026. **Backup succeeded; file check pending**
+
+Command (approved, pve1): `vzdump 101 --storage cephfs --mode snapshot --compress zstd`
+
+| Item | Result |
+|------|--------|
+| VM | 101 `test-vm`, running; disk `scsi0` = `vmpool:vm-101-disk-0`, 32 GiB |
+| Mode | snapshot (VM kept running; "skipping guest filesystem freeze - disabled in VM options") |
+| Archive | `/mnt/pve/cephfs/dump/vzdump-qemu-101-2026_12_21-12_07_09.vma.zst` |
+| Data | 32.00 GiB read, 28.31 GiB (88%) was empty (sparse) |
+| Archive size | 2.03 GB |
+| Duration | 8 min 26 s (12:07:09 → 12:15:35) |
+| Result | `Backup job finished successfully` |
+
+Observation: write speed to cephfs was mostly 5–14 MiB/s. Every write is stored 3 times, on HDDs,
+over the shared 1 GbE management NIC. Fine for one small VM; worth revisiting (the nic1 storage
+network) before many student VMs are backed up nightly.
