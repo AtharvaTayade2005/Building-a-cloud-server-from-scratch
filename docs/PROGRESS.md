@@ -302,3 +302,22 @@ SSH and the web UI stayed up during the reload. No firewall change.
 
 For later: when the Proxmox firewall is turned on, allow UDP 4789 (VXLAN) between the nodes.
 Known limit (from the plan): VMs on different nodes can reach each other on `labnet`.
+
+## Shared base step 4: Template 9000 for PVMSS
+
+### Step 4.0: Pre-checks. 21 Dec 2026. **Passed (ISO missing; to upload next)**
+
+| Check (pve1, read-only) | Result |
+|-------------------------|--------|
+| `ha-manager status` | quorum OK; CRM master pve4; LRM active on pve3; **`service vm:101 (pve3, started)`**: VM 101 is under HA |
+| `ls /etc/pve/nodes/*/qemu-server/` | only `101.conf` (pve3), so IDs 9000 and 902 are free |
+| `ls -lh /mnt/pve/cephfs/template/iso/` | empty, so the Rocky 10 DVD ISO still needs uploading |
+| `df -h /mnt/pve/cephfs` | 11T size, 2.1G used, 11T free (1%) |
+
+Findings:
+- VM 101 is managed by **HA**, which is the likely reason it moved from pve1 to pve3 today without a
+  migration task in pve1's log (HA starts or recovers it on the node it picks). Because of HA, VM 101
+  must be stopped and started with `ha-manager set vm:101 --state stopped|started`, not `qm stop`.
+  Otherwise HA starts it again.
+- CephFS is mounted through the **nic1** addresses, so the Ceph public network already runs on the
+  nic1 network, not on the management network. The older docs need updating.
