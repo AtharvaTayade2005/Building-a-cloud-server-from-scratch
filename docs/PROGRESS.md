@@ -211,3 +211,18 @@ Check (pve1, read-only): `grep net0 /etc/pve/nodes/pve3/qemu-server/101.conf` â†
 VM 101 keeps running, but it's off the network, so its hand-set address can't clash with another
 device. Undo: untick Disconnect, once the admin has assigned a VM address and it has been set with
 `nmcli` inside the VM.
+
+### Step 2.3d: Delete the test copy VM 901. 21 Dec 2026. **Passed**
+
+Commands (explicit approval, pve1): `qm stop 901`, `qm destroy 901 --purge`
+(output included "purging VM 901 from related configurations").
+
+| Check | Result |
+|-------|--------|
+| `ls /etc/pve/nodes/*/qemu-server/` | only `101.conf`, under pve3 |
+| `rbd ls vmpool` | only `vm-101-disk-0` |
+
+VM 101, its disk, the backup file and the nightly job are unchanged.
+
+**Restore test summary (2.3):** backup taken (2.03 GB, 8.5 min), restored as a copy (about 9.5 min, task
+OK), copy started without a network card, copy deleted. The login test on the copy was skipped.
