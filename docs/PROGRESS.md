@@ -86,7 +86,7 @@ Command (pve1, read-only): `ls /etc/pve/nodes/*/qemu-server/`
 VM 101 runs on **pve1**, so the backup and restore test run there. No `901.conf` exists, so the
 restore can't overwrite anything. The old Ubuntu VM 100 no longer exists.
 
-### Step 2.3b: Manual backup of VM 101 to cephfs. 21 Dec 2026. **Backup succeeded; file check pending**
+### Step 2.3b: Manual backup of VM 101 to cephfs. 21 Dec 2026. **Passed**
 
 Command (approved, pve1): `vzdump 101 --storage cephfs --mode snapshot --compress zstd`
 
@@ -103,3 +103,6 @@ Command (approved, pve1): `vzdump 101 --storage cephfs --mode snapshot --compres
 Observation: write speed to cephfs was mostly 5–14 MiB/s. Every write is stored 3 times, on HDDs,
 over the shared 1 GbE management NIC. Fine for one small VM; worth revisiting (the nic1 storage
 network) before many student VMs are backed up nightly.
+
+Check (read-only): `ls -lh /mnt/pve/cephfs/dump/`: the `.vma.zst` archive (2.1G; `ls -h` rounds
+up) and its `.log` (3.0K), both dated Dec 21 12:15.
