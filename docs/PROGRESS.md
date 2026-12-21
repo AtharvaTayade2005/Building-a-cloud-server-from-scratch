@@ -107,7 +107,7 @@ network) before many student VMs are backed up nightly.
 Check (read-only): `ls -lh /mnt/pve/cephfs/dump/`: the `.vma.zst` archive (2.1G; `ls -h` rounds
 up) and its `.log` (3.0K), both dated Dec 21 12:15.
 
-### Step 2.3c: Restore VM 101's backup as VM 901. 21 Dec 2026. **Passed (console login pending)**
+### Step 2.3c: Restore VM 101's backup as VM 901. 21 Dec 2026. **Passed without login test (author's decision)**
 
 Command (approved, pve1):
 `qmrestore /mnt/pve/cephfs/dump/vzdump-qemu-101-2026_12_21-12_07_09.vma.zst 901 --storage vmpool --unique 1`
@@ -132,4 +132,8 @@ Then (approved, pve1): `qm set 901 --delete net0` → `update VM 901: -delete ne
 |-------|--------|-----|
 | `qm status 901` | `status: running` | Yes |
 | `qm config 901` | `boot: order=ide2;scsi0`, `scsi0: vmpool:vm-901-disk-0`, **no `net0`** | Yes |
-| Console login + `hostname` | blocked: VM 101's login password isn't remembered (the copy has the same one) | Pending |
+| Console login + `hostname` | Skipped: VM 101's login password isn't remembered (the copy has the same one). The author decided the login test isn't required | Skipped |
+
+Note: the plan's check "VM 901 booted and accepted a login" was only partly done. The restore
+task, the disk and a running VM were verified, but no login. VM 101's password should be recovered
+(rd.break reset) or recorded safely before VM 101 is needed again.
