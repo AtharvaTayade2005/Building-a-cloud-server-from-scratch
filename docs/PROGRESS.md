@@ -107,7 +107,7 @@ network) before many student VMs are backed up nightly.
 Check (read-only): `ls -lh /mnt/pve/cephfs/dump/`: the `.vma.zst` archive (2.1G; `ls -h` rounds
 up) and its `.log` (3.0K), both dated Dec 21 12:15.
 
-### Step 2.3c: Restore VM 101's backup as VM 901. 21 Dec 2026. **Restore done (ran twice); continuing**
+### Step 2.3c: Restore VM 101's backup as VM 901. 21 Dec 2026. **Passed (console login pending)**
 
 Command (approved, pve1):
 `qmrestore /mnt/pve/cephfs/dump/vzdump-qemu-101-2026_12_21-12_07_09.vma.zst 901 --storage vmpool --unique 1`
@@ -124,4 +124,12 @@ Read-only checks on VM 901:
 | `net0` | still present, new MAC (`--unique 1`) | To be removed next |
 | `qm status 901` | `stopped` | A restore doesn't start the VM |
 | `rbd ls vmpool` | `vm-101-disk-0`, `vm-901-disk-0` | The copy has its own disk; VM 101's disk is untouched |
-| `grep ... /var/log/pve/tasks/index` | `binary file matches` (needs `grep -a`) | Re-run pending |
+| `grep -a qmrestore /var/log/pve/tasks/index` | `...:qmrestore:901:root@pam: 6B28CDEB OK`, one task only | Restore ran 12:18:10 → 12:27:47 (about 9.5 min) and finished **OK**. The refused second run never started a task |
+
+Then (approved, pve1): `qm set 901 --delete net0` → `update VM 901: -delete net0`; `qm start 901`.
+
+| Check | Result | OK? |
+|-------|--------|-----|
+| `qm status 901` | `status: running` | Yes |
+| `qm config 901` | `boot: order=ide2;scsi0`, `scsi0: vmpool:vm-901-disk-0`, **no `net0`** | Yes |
+| Console login + `hostname` | pending | |
