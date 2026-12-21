@@ -254,7 +254,7 @@ outside the repo.
 
 ## Shared base step 3: Network for PVMSS (VXLAN zone `pilot`, VNet `labnet`)
 
-### Step 3.0: Pre-checks before the SDN change. 21 Dec 2026. **pve1, pve3 passed; pve4 pending**
+### Step 3.0: Pre-checks before the SDN change. 21 Dec 2026. **Passed on all three nodes**
 
 | Check (pve1, read-only) | Result |
 |-------------------------|--------|
@@ -274,3 +274,12 @@ The older notes said nic1 was "not set". To confirm on pve3 and pve4, and update
 - `fwpr101p0` is VM 101's firewall port on `vmbr0`, which confirms again that VM 101 runs on pve3.
 - pve3's management address answers the old open question about which of pve3/pve4 has which
   address (the mapping is recorded outside this file).
+
+| Check (pve4, read-only) | Result |
+|-------------------------|--------|
+| `grep -n "interfaces.d" ...` | line 29: `source /etc/network/interfaces.d/*` |
+| `ifquery --check -a` | all `[pass]`: `lo`, `nic1` (static, same private /24), `vmbr0` (bridge-ports `nic0`) |
+
+All three nodes: no existing SDN config, the SDN include line is present, and the running network
+matches the config files. Node-to-address mapping is now confirmed for all three nodes, and each
+node has its own address on the nic1 network.
