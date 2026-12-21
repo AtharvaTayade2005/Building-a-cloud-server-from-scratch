@@ -283,3 +283,22 @@ The older notes said nic1 was "not set". To confirm on pve3 and pve4, and update
 All three nodes: no existing SDN config, the SDN include line is present, and the running network
 matches the config files. Node-to-address mapping is now confirmed for all three nodes, and each
 node has its own address on the nic1 network.
+
+### Step 3.1: Create VXLAN zone `pilot` and VNet `labnet`. 21 Dec 2026. **Passed**
+
+Commands (approved, pve1):
+1. `pvesh create /cluster/sdn/zones --zone pilot --type vxlan --peers <the three management addresses> --mtu 1450`
+2. `pvesh create /cluster/sdn/vnets --vnet labnet --zone pilot --tag 10001 --isolate-ports 1`
+   (it succeeded, which needs the `pilot` zone to exist)
+3. `pvesh set /cluster/sdn` → "reloading network config" on pve1, pve3, pve4; task `reloadnetworkall`
+
+| Node | `ip -br link show labnet` |
+|------|---------------------------|
+| pve1 | `labnet UP ... <BROADCAST,MULTICAST,UP,LOWER_UP>` |
+| pve3 | `labnet UP ... <BROADCAST,MULTICAST,UP,LOWER_UP>` |
+| pve4 | `labnet UP ... <BROADCAST,MULTICAST,UP,LOWER_UP>` |
+
+SSH and the web UI stayed up during the reload. No firewall change.
+
+For later: when the Proxmox firewall is turned on, allow UDP 4789 (VXLAN) between the nodes.
+Known limit (from the plan): VMs on different nodes can reach each other on `labnet`.
