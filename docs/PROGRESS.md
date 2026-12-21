@@ -50,3 +50,25 @@ Command (pve1, read-only): `grep -A6 '^cephfs:' /etc/pve/storage.cfg`
 | fs-name | `cephfs` |
 
 No change was needed. Next: create the nightly backup job (2.2b).
+
+### Step 2.2b: Create the nightly backup job. 21 Dec 2026. **Passed**
+
+Command (approved, pve1):
+`pvesh create /cluster/backup --schedule 02:00 --storage cephfs --all 1 --mode snapshot --compress zstd --prune-backups keep-last=3 --enabled 1 --comment "Nightly backup to cephfs"`
+
+(The first paste failed with `$'\E[200~pvesh': command not found`, a bracketed-paste marker from
+the terminal; nothing was created. The second paste worked.)
+
+Check: `pvesh get /cluster/backup` (exactly one job) and `cat /etc/pve/jobs.cfg`:
+
+| Setting | Result |
+|---------|--------|
+| schedule | `02:00` daily |
+| storage | `cephfs` |
+| selection | `all 1` (every VM/CT on every node) |
+| mode | `snapshot` |
+| compress | `zstd` |
+| retention | `keep-last=3` |
+| enabled | `1` |
+
+Undo: Datacenter → Backup → Remove, or `pvesh delete /cluster/backup/<job-id>`.
