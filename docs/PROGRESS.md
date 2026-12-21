@@ -72,3 +72,16 @@ Check: `pvesh get /cluster/backup` (exactly one job) and `cat /etc/pve/jobs.cfg`
 | enabled | `1` |
 
 Undo: Datacenter → Backup → Remove, or `pvesh delete /cluster/backup/<job-id>`.
+
+### Step 2.3a: Locate VM 101, check ID 901 is free. 21 Dec 2026. **Passed**
+
+Command (pve1, read-only): `ls /etc/pve/nodes/*/qemu-server/`
+
+| Node | VM configs |
+|------|------------|
+| pve1 | `101.conf` |
+| pve3 | none |
+| pve4 | none |
+
+VM 101 runs on **pve1**, so the backup and restore test run there. No `901.conf` exists, so the
+restore can't overwrite anything. The old Ubuntu VM 100 no longer exists.
