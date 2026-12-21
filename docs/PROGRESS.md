@@ -162,3 +162,17 @@ Follow-up checks:
 **Stopped.** VM 101's config is no longer on pve1: it was either moved to another node or removed.
 The VM 101 backup from 12:07 on cephfs is untouched, so VM 101 can be restored if needed.
 Nothing is to be deleted (including VM 901) until it's clear what happened.
+
+Where VM 101 is (read-only checks):
+
+| Check | Result |
+|-------|--------|
+| `ls /etc/pve/nodes/*/qemu-server/` | pve1: `901.conf`; **pve3: `101.conf`**; pve4: none |
+| `rbd ls vmpool` | `vm-101-disk-0`, `vm-901-disk-0`: both disks intact |
+| Migrate/destroy tasks in pve1's task index | one `qmigrate:101 ... OK`, dated **17 Dec 15:23–15:24 IST** (the earlier live-migration test); no destroy tasks |
+| `ip neigh show <address>` on pve1 | empty: pve1 hasn't talked to that address recently (doesn't prove it's free) |
+
+**Result:** VM 101 is **not lost**. It's on pve3 with its disk intact, so it was moved, not
+deleted. Open question: at 2.3a and during the backup (12:07) VM 101 was on pve1, so it was moved
+again after 12:15 today. That move isn't in pve1's task index yet (to check: recent tasks in
+`/var/log/pve/tasks/active`).
