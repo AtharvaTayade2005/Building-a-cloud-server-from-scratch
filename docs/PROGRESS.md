@@ -137,3 +137,16 @@ Then (approved, pve1): `qm set 901 --delete net0` → `update VM 901: -delete ne
 Note: the plan's check "VM 901 booted and accepted a login" was only partly done. The restore
 task, the disk and a running VM were verified, but no login. VM 101's password should be recovered
 (rd.break reset) or recorded safely before VM 101 is needed again.
+
+### Finding during 2.3c: console login showed a VM with a network card. 21 Dec 2026. **Open**
+
+The author logged in as root on a console with hostname `rocky-vm`. `ip -br a` there showed
+`ens18 UP` with an address on the **management subnet**. VM 901 has no network card, so this was
+most likely **VM 101**, not the copy.
+
+The address shown is **not one the admin assigned for VMs** (the VM IP range is still an open
+question). That risks an IP conflict on the data-centre network. To check: where the address came
+from, whether another device uses it, and whether VM 101 should be disconnected until the admin
+assigns an IP.
+
+Step 2.3d (delete VM 901) is on hold until it's clear which VM is which.
