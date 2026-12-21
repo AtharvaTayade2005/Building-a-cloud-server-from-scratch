@@ -176,3 +176,14 @@ Where VM 101 is (read-only checks):
 deleted. Open question: at 2.3a and during the backup (12:07) VM 101 was on pve1, so it was moved
 again after 12:15 today. That move isn't in pve1's task index yet (to check: recent tasks in
 `/var/log/pve/tasks/active`).
+
+More checks:
+
+| Check | Result |
+|-------|--------|
+| `grep -a qmigrate /var/log/pve/tasks/active` | only the same 17 Dec migration; **no migration task today** |
+| VM 101 `net0` on pve3 | MAC `BC:24:11:09:FD:44` = the console where the author logged in as root, so **that console was VM 101** (its root password was reset, not VM 901's) |
+
+Still open: VM 101 was on pve1 at 2.3a and during the backup, and is now listed on pve3, with no
+migration task recorded today. Next check: which node actually runs VM 101's process (`kvm -id 101`),
+to make sure it runs on exactly one node.
