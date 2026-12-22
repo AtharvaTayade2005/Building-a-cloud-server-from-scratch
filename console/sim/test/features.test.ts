@@ -211,3 +211,24 @@ describe('simulator: firewall', () => {
     expect((await get('/cluster/firewall/options')).data).toEqual({});
   });
 });
+
+describe('simulator: backups', () => {
+  const content = '/nodes/pve1/storage/cephfs/content';
+
+  it('shows and removes only archives of VMs the token has rights on', async () => {
+    await start({ backups: true });
+    expect((await get(content)).data).toEqual([]);
+    const foreign = encodeURIComponent(sim.state.backups[0]!.volid);
+    expect(await send('PUT', `${content}/${foreign}`, { protected: '0' })).toBe(403);
+    expect(await send('DELETE', `${content}/${foreign}`)).toBe(403);
+    expect(await send('POST', '/nodes/pve3/vzdump', { vmid: '101', storage: 'cephfs' })).toBe(403);
+    expect(sim.state.backups).toHaveLength(2);
+  });
+
+  it('refuses all of it without the right to use the storage', async () => {
+    await start();
+    expect((await get(content)).status).toBe(403);
+    sim.control.patch(5000, { pool: 'console' });
+    expect(await send('POST', '/nodes/pve1/vzdump', { vmid: '5000', storage: 'cephfs' })).toBe(403);
+  });
+});

@@ -81,7 +81,7 @@ const freePort = () =>
 
 const tokenFile = join(dir, 'token');
 const sim = await start(
-  [simCli, '--port', '0', '--control-port', '0', '--token-file', tokenFile, '--clone-ms', values['clone-ms'], '--status-lag-ms', values['status-lag-ms'], '--audit'],
+  [simCli, '--port', '0', '--control-port', '0', '--token-file', tokenFile, '--clone-ms', values['clone-ms'], '--status-lag-ms', values['status-lag-ms'], '--audit', '--backups'],
   process.env,
   (line) => (line.startsWith('{') ? JSON.parse(line) : null),
 );
@@ -102,6 +102,7 @@ await start(
     PVE_TOKEN_SECRET_FILE: tokenFile,
     PVE_POOL: 'console',
     PVE_TEMPLATE_POOL: 'templates',
+    PVE_BACKUP_STORAGE: 'cephfs',
     BOOTSTRAP_ADMIN_PASSWORD: adminPassword,
     ...(process.env.WEB_DIR ? { WEB_DIR: process.env.WEB_DIR } : {}),
   },

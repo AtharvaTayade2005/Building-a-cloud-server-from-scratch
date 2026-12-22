@@ -10,7 +10,7 @@ import { AppError } from '../errors.js';
 import { securityGroupOf } from '../jobs/firewall.js';
 import { PveError, PveUnreachable } from '../proxmox/client.js';
 import { loadVmFor, type Need } from '../services/access.js';
-import { liveOf, metricsOf, tasksOf } from '../services/vm-live.js';
+import { backupsOf, liveOf, metricsOf, tasksOf } from '../services/vm-live.js';
 import { empty, parse, route, type RouteDeps } from './route.js';
 
 const metricsQuery = z.strictObject({ range: z.enum(['hour', 'day', 'week', 'month']).default('hour') });
@@ -111,6 +111,13 @@ export function vmFeatureRoutes(deps: RouteDeps): void {
 
   change('POST', 'firewall', firewallBody, (user, vm, input, req) => actions.setFirewall(user, vm, input, req.ip));
 
+  change('POST', 'backups', labelBody, (user, vm, input, req) => actions.createBackup(user, vm, input.label, req.ip));
+  change('DELETE', 'backups/:item', empty, (user, vm, _input, req) => actions.deleteBackup(user, vm, itemOf(req), req.ip));
+  change('POST', 'backups/:item/restore', confirmBody, (user, vm, input, req) => {
+    confirmed(vm, input.confirmName);
+    return actions.restore(user, vm, itemOf(req), req.ip);
+  });
+
   /** A GET that asks Proxmox about the VM as it is now. */
   const read = (name: string, answer: (vm: VmRow, req: FastifyRequest) => Promise<unknown>) =>
     route(deps, { method: 'GET', url: `/api/vms/:id/${name}`, access: 'user' }, (req, _reply, { user }) => answer(load(req, user, 'view'), req));
@@ -126,6 +133,7 @@ export function vmFeatureRoutes(deps: RouteDeps): void {
     }
     return { ...securityGroupOf(vm), clusterFirewall };
   });
+  read('backups', async (vm) => ({ items: await backupsOf(ctx, vm) }));
   read('live', (vm) => liveOf(ctx, vm));
   read('metrics', async (vm, req) => ({ items: await metricsOf(ctx, vm, parse(metricsQuery, req.query).range) }));
   read('tasks', async (vm) => ({ items: await tasksOf(ctx, vm) }));

@@ -303,7 +303,9 @@ const stacks: Stack[] = [];
 
 /** VM 101 is the real test VM. No request the console sends may even mention it. */
 export function assertVm101Untouched(stack: Stack): void {
-  const named = stack.sim.requests.filter((r) => r.vmids.includes(101) || /\/101(\/|$)/.test(r.path));
+  const named = stack.sim.requests.filter(
+    (r) => r.vmids.includes(101) || /\/101(\/|$)/.test(r.path) || /-101-/.test(r.path + Object.values(r.values).join(' ')),
+  );
   expect(named).toEqual([]);
 }
 

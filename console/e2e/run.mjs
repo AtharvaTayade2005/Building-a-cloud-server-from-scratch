@@ -258,7 +258,7 @@ try {
   await asha.emulateMedia({ colorScheme: 'dark' });
   await shot(asha, '34-vm-security-dark');
   await asha.emulateMedia({ colorScheme: 'light' });
-  await tab('Snapshots');
+  await tab('Snapshots and backups');
   await asha.getByRole('button', { name: 'Take snapshot', exact: true }).click();
   await dialog.getByLabel('Name', { exact: true }).fill('Before the upgrade');
   await dialog.getByRole('button', { name: 'Take snapshot' }).click();
@@ -266,6 +266,17 @@ try {
   await idle();
   await shot(asha, '29-vm-snapshots');
   await onPhone('snapshots', (p) => p.getByRole('cell', { name: 'Before the upgrade', exact: true }), '30-vm-snapshots-phone');
+  await asha.getByRole('button', { name: 'Make backup', exact: true }).click();
+  await dialog.getByLabel('Name', { exact: true }).fill('End of term');
+  await dialog.getByRole('button', { name: 'Make backup' }).click();
+  await asha.getByRole('cell', { name: 'End of term', exact: true }).waitFor();
+  await idle();
+  await asha.getByRole('button', { name: 'Restore End of term' }).and(asha.locator(':enabled')).waitFor();
+  await shot(asha, '35-vm-backups');
+  await onPhone('snapshots', (p) => p.getByRole('cell', { name: 'End of term', exact: true }), '36-vm-backups-phone');
+  await asha.emulateMedia({ colorScheme: 'dark' });
+  await shot(asha, '37-vm-backups-dark');
+  await asha.emulateMedia({ colorScheme: 'light' });
   await more('Change size');
   await dialog.getByRole('radio', { name: /Medium/ }).check();
   await dialog.getByRole('button', { name: 'Change size' }).click();

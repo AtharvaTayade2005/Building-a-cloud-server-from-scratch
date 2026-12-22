@@ -22,6 +22,8 @@ export interface JobOptions {
   volid?: string;
   /** The console's ID of the snapshot or backup. */
   itemId?: string;
+  /** restore: the disks the VM had before, to tell afterwards whether it is still whole. */
+  disks?: string[];
   /** How often runTask has sent the request. */
   sends?: number;
 }

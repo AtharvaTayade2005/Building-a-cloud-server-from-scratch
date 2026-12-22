@@ -2,13 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { ORIGIN, run, Stack, type Client } from './helpers.js';
 
 async function setup() {
-  const stack = await Stack.start();
+  const stack = await Stack.start({ env: { PVE_BACKUP_STORAGE: 'cephfs' }, sim: { backups: true } });
   const admin = await stack.admin();
   const vm = await admin.running('web');
   const other = await stack.user(admin, 'bob');
   const id = vm.id;
   await run(stack, admin, id, 'snapshots', { label: 'before' });
   const snapshotId = (await admin.get(`/api/vms/${id}/snapshots`)).body.items[0].id as string;
+  await run(stack, admin, id, 'backups', { label: 'before' });
+  const backupId = (await admin.get(`/api/vms/${id}/backups`)).body.items[0].id as string;
   /** For every state-changing route: an address and a body that would be accepted. */
   const table: Record<string, { path: string; body: Record<string, unknown> }> = {
     'POST /api/login': { path: '/api/login', body: { username: 'admin', password: admin.password } },
@@ -33,6 +35,9 @@ async function setup() {
     'DELETE /api/vms/:id/snapshots/:item': { path: `/api/vms/${id}/snapshots/${snapshotId}`, body: {} },
     'POST /api/vms/:id/snapshots/:item/rollback': { path: `/api/vms/${id}/snapshots/${snapshotId}/rollback`, body: { confirmName: 'web' } },
     'POST /api/vms/:id/firewall': { path: `/api/vms/${id}/firewall`, body: { enabled: true, rules: [] } },
+    'POST /api/vms/:id/backups': { path: `/api/vms/${id}/backups`, body: { label: 'x' } },
+    'DELETE /api/vms/:id/backups/:item': { path: `/api/vms/${id}/backups/${backupId}`, body: {} },
+    'POST /api/vms/:id/backups/:item/restore': { path: `/api/vms/${id}/backups/${backupId}/restore`, body: { confirmName: 'web' } },
     'POST /api/ssh-keys': { path: '/api/ssh-keys', body: { name: 'laptop', publicKey: 'ssh-ed25519 AAAA' } },
     'DELETE /api/ssh-keys/:id': { path: '/api/ssh-keys/1', body: {} },
     'POST /api/admin/users': { path: '/api/admin/users', body: { username: 'carol', role: 'user' } },

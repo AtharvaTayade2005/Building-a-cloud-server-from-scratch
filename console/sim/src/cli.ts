@@ -14,11 +14,12 @@ const { values } = parseArgs({
     'status-lag-ms': { type: 'string', default: '0' },
     realistic: { type: 'boolean', default: false },
     audit: { type: 'boolean', default: false },
+    backups: { type: 'boolean', default: false },
   },
 });
 
 if (!values['token-file']) {
-  console.error('Usage: sim --token-file <path> [--port 8006] [--control-port 8007] [--clone-ms N | --realistic] [--status-lag-ms N] [--audit]');
+  console.error('Usage: sim --token-file <path> [--port 8006] [--control-port 8007] [--clone-ms N | --realistic] [--status-lag-ms N] [--audit] [--backups]');
   process.exit(2);
 }
 
@@ -30,6 +31,7 @@ const sim = await startSim({
   statusLagMs: Number(values['status-lag-ms']),
   otherMs: values.realistic ? 2000 : 300,
   audit: values.audit,
+  backups: values.backups,
 });
 mkdirSync(dirname(values['token-file']), { recursive: true });
 writeFileSync(values['token-file'], `${sim.tokenSecret}\n`, { mode: 0o600 });

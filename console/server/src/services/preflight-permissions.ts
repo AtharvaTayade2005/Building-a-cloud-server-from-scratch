@@ -20,7 +20,7 @@ export interface OptionalPrivilege {
 export const OPTIONAL_PRIVILEGES: readonly OptionalPrivilege[] = [
   { priv: 'VM.Snapshot', feature: 'Snapshots', inUse: true },
   { priv: 'VM.GuestAgent.Audit', feature: "Showing a VM's IP address", inUse: true },
-  { priv: 'VM.Backup', feature: 'Backups', inUse: false, needsBackupStorage: true },
+  { priv: 'VM.Backup', feature: 'Backups', inUse: true, needsBackupStorage: true },
 ];
 
 const VM_PRIVS = [
@@ -79,6 +79,14 @@ export function checkPermissions(
     if (!o.inUse || (o.needsBackupStorage && !config.pveBackupStorage) || o.priv in (p[consolePool] ?? {})) continue;
     add('WARN', `${o.feature} won't work: ${o.priv} is missing on ${consolePool}.`,
       `pveum role modify ConsoleVM --privs "${o.priv}" --append 1`);
+  }
+
+  const backups = config.pveBackupStorage;
+  if (backups && backups !== config.pveStorage) {
+    const path = `/storage/${backups}`;
+    const missing = STORAGE_PRIVS.filter((priv) => !(priv in (p[path] ?? {})));
+    // With no right at all the storage is not even listed, and the storage check says so.
+    if (missing.length > 0 && missing.length < STORAGE_PRIVS.length) add('WARN', `Backups won't work: ${missing.join(', ')} is missing on ${path}.`, grant(path, 'ConsoleStorage'));
   }
 
   // 2. What is there but should not be. VMs are gathered per pool, so one mistake gives one line, not fifty.

@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import type { Job, LaunchInput, Vm } from '../api-types.js';
 import type { Context } from '../context.js';
 import { addAudit } from '../db/audit.js';
+import { countBackups } from '../db/backups.js';
 import { activeJob, finishJob, getJob, getSetting, insertJob, latestJob, queuePosition, setSetting, type JobRow } from '../db/jobs.js';
 import type { Database } from '../db/open.js';
 import { findKey } from '../db/ssh-keys.js';
@@ -199,7 +200,9 @@ export class VmService {
           throw new AppError(403, 'ADMIN_ONLY');
         }
         setVmState(db, fresh.id, 'deleting', now());
-        const id = insertJob(db, { vmId: fresh.id, requestedBy: user.id, kind: 'delete', step: 'delete', now: now(), options: { previousState: fresh.state } });
+        // Its backups go first: the right to remove them disappears with the VM.
+        const step = countBackups(db, fresh.id) > 0 ? 'delete_backups' : 'delete';
+        const id = insertJob(db, { vmId: fresh.id, requestedBy: user.id, kind: 'delete', step, now: now(), options: { previousState: fresh.state } });
         this.audit(user, 'vm.delete', fresh, address, 'requested');
         return id;
       })

@@ -11,6 +11,7 @@ import { StateBadge } from '../components/StateBadge.tsx';
 import { Tabs } from '../components/Tabs.tsx';
 import { TypedName } from '../components/TypedName.tsx';
 import { usePolling } from '../usePolling.ts';
+import { Backups } from './vm/Backups.tsx';
 import { ChangeSizeDialog, StartAtBootDialog } from './vm/Dialogs.tsx';
 import { History } from './vm/History.tsx';
 import { Monitoring } from './vm/Monitoring.tsx';
@@ -113,14 +114,19 @@ export function VmDetails() {
         { to: `/vms/${vm.id}/monitoring`, label: 'Monitoring' },
         { to: `/vms/${vm.id}/storage`, label: 'Storage' },
         { to: `/vms/${vm.id}/security`, label: 'Security' },
-        { to: `/vms/${vm.id}/snapshots`, label: 'Snapshots' },
+        { to: `/vms/${vm.id}/snapshots`, label: 'Snapshots and backups' },
         { to: `/vms/${vm.id}/activity`, label: 'Activity' },
       ]} />
       {tab === undefined && <Overview key={vm.id} vm={vm} onChange={reload} />}
       {tab === 'monitoring' && (exists ? <Monitoring vm={vm} /> : <p>There is nothing to show until the VM exists.</p>)}
       {tab === 'storage' && (exists ? <Storage key={vm.id} vm={vm} busy={busy} act={act} /> : <p>There is nothing to show until the VM exists.</p>)}
       {tab === 'security' && (exists ? <Security key={vm.id} vm={vm} busy={busy} act={act} /> : <p>There is nothing to show until the VM exists.</p>)}
-      {tab === 'snapshots' && (exists ? <Snapshots key={vm.id} vm={vm} busy={busy} act={act} /> : <p>There is nothing to show until the VM exists.</p>)}
+      {tab === 'snapshots' && (exists ? (
+        <>
+          <Snapshots key={`s-${vm.id}`} vm={vm} busy={busy} act={act} />
+          <Backups key={`b-${vm.id}`} vm={vm} busy={busy} act={act} />
+        </>
+      ) : <p>There is nothing to show until the VM exists.</p>)}
       {tab === 'activity' && <History id={vm.id} busy={busy} />}
       {tab === 'activity' && exists && <Tasks id={vm.id} busy={busy} />}
 
@@ -158,7 +164,7 @@ export function VmDetails() {
             if (result.state === 'deleted') navigate('/vms');
             else await reload();
           }}>
-          <p>{waiting ? 'It leaves the line and nothing is created.' : 'The VM and everything on its disk are removed. This can\'t be undone.'}</p>
+          <p>{waiting ? 'It leaves the line and nothing is created.' : 'The VM, everything on its disks and its backups are removed. This can\'t be undone.'}</p>
           <TypedName name={vm.name} value={typed} onChange={setTyped} />
         </ConfirmDialog>
       )}

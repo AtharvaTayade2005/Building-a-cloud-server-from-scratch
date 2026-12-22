@@ -25,6 +25,8 @@ export interface SimOptions {
   statusLagMs: number;
   /** The token also has the optional Sys.Audit rights. */
   audit: boolean;
+  /** The token may also use the backup storage. */
+  backups: boolean;
 }
 
 export interface Sim {
@@ -54,15 +56,15 @@ function close(server: Server): Promise<void> {
 }
 
 export async function startSim(opts: Partial<SimOptions> = {}): Promise<Sim> {
-  const o: SimOptions = { cloneMs: 200, otherMs: 20, apiPort: 0, controlPort: 0, vncTtlMs: 10_000, statusLagMs: 0, audit: false, ...opts };
-  const state = initialState(o.audit);
+  const o: SimOptions = { cloneMs: 200, otherMs: 20, apiPort: 0, controlPort: 0, vncTtlMs: 10_000, statusLagMs: 0, audit: false, backups: false, ...opts };
+  const state = initialState(o.audit, o.backups);
   const injections = new Injections();
   const tasks = new TaskRunner();
   const requests: LoggedRequest[] = [];
   const tokenId = 'console@pve!sim';
   const tokenSecret = randomUUID();
   const api = createApi({ state, injections, tasks, requests, tokenId, tokenSecret, cloneMs: o.cloneMs, otherMs: o.otherMs, vncTtlMs: o.vncTtlMs, statusLagMs: o.statusLagMs });
-  const control = createControl(state, injections, o.statusLagMs, o.audit, () => {
+  const control = createControl(state, injections, o.statusLagMs, () => initialState(o.audit, o.backups), () => {
     tasks.clear();
     api.closeScreens();
     requests.length = 0;

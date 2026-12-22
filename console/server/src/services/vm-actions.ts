@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import type { JobKind, SizeId } from '../api-types.js';
 import type { Context } from '../context.js';
 import { addAudit } from '../db/audit.js';
+import { countBackups, findBackup, insertBackup, setBackupState, type BackupRow } from '../db/backups.js';
 import { activeJob, getJob, insertJob, type JobOptions, type JobRow } from '../db/jobs.js';
 import { countSnapshots, findSnapshot, insertSnapshot, setSnapshotState, type SnapshotRow } from '../db/snapshots.js';
 import { getUser, type UserRow } from '../db/users.js';
@@ -33,6 +34,7 @@ const stopped = (vm: VmRow) => vm.state === 'stopped';
 /** Running (and not paused) or stopped. */
 const settled = (vm: VmRow) => stopped(vm) || awake(vm);
 const HEAVY_PER_HOUR = 30;
+const MAX_BACKUPS_PER_VM = 5;
 const newId = () => randomBytes(9).toString('base64url');
 const POWER_ALLOWED = {
   reboot: awake,
@@ -42,7 +44,7 @@ const POWER_ALLOWED = {
 };
 
 export class VmActions {
-  /** Snapshots and rollbacks cost the shared storage a lot, so each person gets a number per hour. */
+  /** Snapshots, backups and going back to them cost the shared storage a lot, so each person gets a number per hour. */
   private readonly heavy: RateLimiter;
 
   constructor(private readonly ctx: Context) {
@@ -204,6 +206,55 @@ export class VmActions {
       step: 'apply_config',
       allowed: settled,
       options: { onboot: enabled },
+    });
+  }
+
+  async createBackup(user: UserRow, vm: VmRow, label: string, address: string): Promise<JobRow> {
+    const storage = this.ctx.config.pveBackupStorage;
+    if (!storage) throw new AppError(409, 'BACKUPS_OFF');
+    const disks = attachedDisks(await this.liveConfig(vm, settled)).map((d) => d.name);
+    const itemId = newId();
+    return this.submitHeavy(user, vm, address, {
+      kind: 'backup_create', step: 'backup', allowed: settled, options: { itemId },
+      reserve: (v, owner) => {
+        requireQuota(this.ctx.db, owner, { backups: 1 });
+        if (countBackups(this.ctx.db, v.id) >= MAX_BACKUPS_PER_VM) {
+          throw new AppError(409, 'QUOTA_EXCEEDED', undefined, `A VM can have at most ${MAX_BACKUPS_PER_VM} backups.`);
+        }
+        insertBackup(this.ctx.db, {
+          public_id: itemId, vm_id: v.id, storage, label, disk_gb: v.disk_gb, disks: JSON.stringify(disks), created_at: this.ctx.now(),
+        });
+      },
+    });
+  }
+
+  private backup(vm: VmRow, itemId: string): BackupRow {
+    const row = findBackup(this.ctx.db, itemId, vm.id);
+    if (!row) throw new AppError(404, 'BACKUP_NOT_FOUND');
+    return row;
+  }
+
+  deleteBackup(user: UserRow, vm: VmRow, itemId: string, address: string): JobRow {
+    return this.submit(user, vm, address, {
+      kind: 'backup_delete', step: 'backup', allowed: settled, options: { itemId },
+      reserve: (v) => setBackupState(this.ctx.db, this.backup(v, itemId).id, 'working'),
+    });
+  }
+
+  async restore(user: UserRow, vm: VmRow, itemId: string, address: string): Promise<JobRow> {
+    this.backup(vm, itemId);
+    const current = attachedDisks(await this.liveConfig(vm, stopped)).map((d) => d.name);
+    return this.submitHeavy(user, vm, address, {
+      kind: 'restore', step: 'restore', allowed: stopped, options: { itemId },
+      reserve: (v, owner) => {
+        const item = this.backup(v, itemId);
+        if (item.state !== 'ready') throw new AppError(409, 'WRONG_STATE');
+        this.requireNoSnapshots(v);
+        const saved = new Set(JSON.parse(item.disks) as string[]);
+        if (!current.every((disk) => saved.has(disk))) throw new AppError(409, 'DISKS_CHANGED');
+        // The disks may be larger, or more, again afterwards.
+        this.reserveDisk(v, owner, item.disk_gb - v.disk_gb);
+      },
     });
   }
 

@@ -3,6 +3,7 @@ import type { JobOptions, JobRow } from '../db/jobs.js';
 import { getVm, type VmRow } from '../db/vms.js';
 import type { ErrorCode } from '../errors.js';
 import { PveUnreachable } from '../proxmox/client.js';
+import { removeBackupsOf } from './backups.js';
 import { finish } from './outcome.js';
 import { guard, realStatus } from './power.js';
 import { describeError, JobFailure, MINUTE, retry, save, sleep, Stopped, Superseded, waitTask, type JobCtx } from './wait-task.js';
@@ -38,6 +39,25 @@ export async function removeVm(ctx: JobCtx, job: JobRow, failure: ErrorCode): Pr
 
 export async function advanceDelete(ctx: JobCtx, job: JobRow): Promise<void> {
   ctx.hub.closeByVm(job.vm_id);
+  const previous = (JSON.parse(job.options) as JobOptions).previousState ?? 'delete_failed';
+  const usable = previous === 'running' || previous === 'stopped';
+  if (job.step === 'delete_backups') {
+    try {
+      await removeBackupsOf(ctx, job);
+    } catch (err) {
+      if (err instanceof Stopped || err instanceof Superseded || ctx.signal.aborted) throw err;
+      // The VM itself has not been touched, so it goes back to what it was.
+      const error = describeError(ctx, err, 'DELETE_FAILED');
+      const now = usable ? await realStatus(ctx, job, previous) : { state: previous };
+      finish(ctx, job, { ...now, vmError: error, jobError: error });
+      return;
+    }
+    // Saved with the count of sends cleared, for the next step's own requests.
+    save(ctx, job, {
+      step: 'delete', upid: null, submitted_at: null,
+      options: JSON.stringify({ ...(JSON.parse(job.options) as JobOptions), sends: undefined }),
+    });
+  }
   try {
     await removeVm(ctx, job, 'DELETE_FAILED');
   } catch (err) {
@@ -46,10 +66,8 @@ export async function advanceDelete(ctx: JobCtx, job: JobRow): Promise<void> {
     // A lock (usually the nightly backup) means nothing was removed: give the VM back, so its owner can
     // simply press Delete again later. It keeps counting towards the limit. But a VM that was already broken
     // must stay marked as broken, or its owner could start a half-made VM.
-    const before = (JSON.parse(job.options) as JobOptions).previousState ?? 'delete_failed';
-    const usable = before === 'running' || before === 'stopped';
     const locked = error.code === 'VM_LOCKED';
-    const now = locked && usable ? await realStatus(ctx, job, 'stopped') : { state: locked ? before : ('delete_failed' as const) };
+    const now = locked && usable ? await realStatus(ctx, job, 'stopped') : { state: locked ? previous : ('delete_failed' as const) };
     finish(ctx, job, { ...now, vmError: error, jobError: error });
     return;
   }

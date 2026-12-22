@@ -5,6 +5,7 @@ import { claimJob, queuedJobs, runningJobs, type JobRow } from '../db/jobs.js';
 import { setVmState } from '../db/vms.js';
 import type { TemplateService } from '../services/templates.js';
 import { advancePowerAction } from './actions.js';
+import { advanceBackup, advanceRestore } from './backups.js';
 import { advanceChangeSize, advanceStartAtBoot } from './config.js';
 import { advanceCreate } from './create.js';
 import { advanceDelete } from './delete.js';
@@ -24,6 +25,7 @@ const ADVANCE: Record<JobRow['kind'], (ctx: JobCtx, job: JobRow) => Promise<void
   disk_add: advanceDisk, disk_grow: advanceDisk, disk_remove: advanceDisk,
   snapshot_create: advanceSnapshot, snapshot_delete: advanceSnapshot, rollback: advanceRollback,
   firewall: advanceFirewall,
+  backup_create: advanceBackup, backup_delete: advanceBackup, restore: advanceRestore,
 };
 /** Storage work that can take hours. One at a time, so it never holds up Start and Stop. */
 const SLOW_KINDS: ReadonlySet<string> = new Set(['backup_create', 'restore', 'rollback']);

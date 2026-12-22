@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { run, Stack, type Client } from './helpers.js';
+import { run, Stack, waitFor, type Client } from './helpers.js';
 
 const attempts = (client: Client, id: string) => [
   client.get(`/api/vms/${id}`),
@@ -13,7 +13,10 @@ const attempts = (client: Client, id: string) => [
   client.post(`/api/vms/${id}/start-at-boot`, { enabled: true }),
   client.patch(`/api/vms/${id}`, { notes: 'mine now' }),
   client.post(`/api/vms/${id}/firewall`, { enabled: true, rules: [] }),
-  ...['live', 'metrics', 'tasks', 'snapshots', 'firewall'].map((path) => client.get(`/api/vms/${id}/${path}`)),
+  client.post(`/api/vms/${id}/backups`, { label: 'x' }),
+  client.delete(`/api/vms/${id}/backups/abc`),
+  client.post(`/api/vms/${id}/backups/abc/restore`, { confirmName: 'mine' }),
+  ...['live', 'metrics', 'tasks', 'snapshots', 'firewall', 'backups'].map((path) => client.get(`/api/vms/${id}/${path}`)),
   client.post(`/api/vms/${id}/disks`, { sizeGb: 1 }),
   client.post(`/api/vms/${id}/disks/scsi1/grow`, { sizeGb: 100 }),
   client.delete(`/api/vms/${id}/disks/scsi1`),
@@ -44,6 +47,56 @@ describe('ownership', () => {
     expect(JSON.stringify((await bob.get('/api/activity')).body)).not.toContain(mine.id);
     expect(stack.mutations()).toHaveLength(before);
     expect(await alice.vm(mine.id)).toMatchObject({ state: 'running', notes: '', size: 'small' });
+  });
+
+  it("IS2 another VM's backup cannot be named through your own VM", async () => {
+    const stack = await Stack.start({ env: { PVE_BACKUP_STORAGE: 'cephfs' }, sim: { backups: true } });
+    const admin = await stack.admin();
+    const alice = await stack.user(admin, 'alice');
+    const bob = await stack.user(admin, 'bob');
+    const hers = await alice.running('mine');
+    await run(stack, alice, hers.id, 'backups', { label: 'secret' });
+    const backup = (await alice.get(`/api/vms/${hers.id}/backups`)).body.items[0].id;
+    const his = await bob.running('mine');
+    await run(stack, bob, his.id, 'stop', { mode: 'force' });
+    const before = stack.mutations().length;
+    for (const res of [
+      await bob.delete(`/api/vms/${his.id}/backups/${backup}`),
+      await bob.post(`/api/vms/${his.id}/backups/${backup}/restore`, { confirmName: 'mine' }),
+    ]) {
+      expect([res.status, res.body.error.code]).toEqual([404, 'BACKUP_NOT_FOUND']);
+    }
+    expect((await bob.get(`/api/vms/${his.id}/backups`)).body.items).toEqual([]);
+    expect(stack.mutations()).toHaveLength(before);
+    expect((await alice.get(`/api/vms/${hers.id}/backups`)).body.items).toHaveLength(1);
+  });
+
+  it('IS3 a reused VM number brings neither old backups nor old tasks with it', async () => {
+    const stack = await Stack.start({ env: { PVE_BACKUP_STORAGE: 'cephfs' }, sim: { backups: true } });
+    const admin = await stack.admin();
+    const alice = await stack.user(admin, 'alice');
+    const old = await alice.running('old');
+    const vmid = stack.vmid(old.id);
+    await run(stack, alice, old.id, 'backups', { label: 'hers' });
+    // The VM disappears behind the console's back, so its backup stays in the storage.
+    await run(stack, alice, old.id, 'stop', { mode: 'force' });
+    stack.sim.control.patch(vmid, { remove: true });
+    await alice.delete(`/api/vms/${old.id}`, { confirmName: 'old' });
+    await waitFor(() => (stack.db.prepare('SELECT state FROM vms WHERE public_id = ?').get(old.id) as { state: string }).state === 'deleted');
+
+    const bob = await stack.user(admin, 'bob');
+    // Proxmox's clock counts whole seconds.
+    await new Promise((r) => setTimeout(r, 1100));
+    // The console moves on through its range; this brings it round to the old number again.
+    stack.db.prepare("DELETE FROM settings WHERE key = 'last_vmid'").run();
+    const fresh = await bob.running('new');
+    expect(stack.vmid(fresh.id)).toBe(vmid);
+    // Hers and one the console never made.
+    expect(stack.sim.state.backups.filter((b) => b.vmid === vmid)).toHaveLength(2);
+    expect((await bob.get(`/api/vms/${fresh.id}/backups`)).body.items).toEqual([]);
+    const tasks = (await bob.get(`/api/vms/${fresh.id}/tasks`)).body.items as { type: string }[];
+    expect(tasks.map((t) => t.type)).not.toContain('vzdump');
+    expect(tasks.map((t) => t.type)).not.toContain('qmstop');
   });
 
   it("IS2 another VM's snapshot cannot be named through your own VM", async () => {

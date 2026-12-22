@@ -40,6 +40,12 @@ export interface PveRule {
   digest: string;
 }
 
+export interface BackupEntry {
+  volid: string;
+  notes: string;
+  size: number;
+}
+
 export interface StorageInfo {
   storage: string;
   node?: string;
@@ -416,6 +422,40 @@ export class ProxmoxClient {
     await this.once('DELETE', `${this.path(vm)}/firewall/rules/${pos}`, { digest });
   }
 
+  /**
+   * A backup the nightly job will not prune ("protected", and nothing else is removed). The note is how the
+   * console finds it again.
+   */
+  backup(vm: ManagedVm, storage: string, note: string): Promise<string> {
+    return this.task('POST', `/nodes/${enc(vm.node)}/vzdump`, {
+      vmid: String(vm.vmid), storage, mode: 'snapshot', compress: 'zstd', remove: '0', protected: '1', 'notes-template': note,
+    });
+  }
+
+  /** The address of one of this VM's own archives; anything else is refused. */
+  private archive(vm: ManagedVm, volid: string): string {
+    if (!volid.includes(`vzdump-qemu-${vm.vmid}-`)) throw new Error("refusing to touch another VM's backup");
+    return `/nodes/${enc(vm.node)}/storage/${enc(volid.split(':')[0] as string)}/content/${enc(volid)}`;
+  }
+
+  async unprotectBackup(vm: ManagedVm, volid: string): Promise<void> {
+    await this.once('PUT', this.archive(vm, volid), { protected: '0' });
+  }
+
+  /** A task ID, or null if Proxmox finished at once. */
+  async deleteBackup(vm: ManagedVm, volid: string): Promise<string | null> {
+    const upid = await this.once('DELETE', this.archive(vm, volid));
+    return typeof upid === 'string' && upid.startsWith('UPID:') ? upid : null;
+  }
+
+  /** Replaces the VM's disks and settings with the backup's. The VM must be off. Never names a pool. */
+  restore(vm: ManagedVm, volid: string): Promise<string> {
+    this.archive(vm, volid);
+    return this.task('POST', `/nodes/${enc(vm.node)}/qemu`, {
+      vmid: String(vm.vmid), archive: volid, force: '1', storage: this.opts.storage, start: '0',
+    });
+  }
+
   destroy(vm: ManagedVm): Promise<string> {
     return this.task('DELETE', this.path(vm), { purge: '1', 'destroy-unreferenced-disks': '0' });
   }
@@ -432,6 +472,16 @@ export class ProxmoxClient {
     const data = (await this.get(`${this.path(vm)}/snapshot`)) as { name: string }[];
     // "current" stands for the VM as it is now and is not a snapshot.
     return data.map((s) => s.name).filter((name) => name !== 'current');
+  }
+
+  /** This VM number's archives. The token only sees those of VMs it has VM.Backup on. */
+  async listBackups(vm: ManagedVm, storage: string): Promise<BackupEntry[]> {
+    const data = (await this.get(`/nodes/${enc(vm.node)}/storage/${enc(storage)}/content`, {
+      content: 'backup', vmid: String(vm.vmid),
+    })) as { volid: string; notes?: string; size?: number }[];
+    return data
+      .filter((e) => e.volid.includes(`vzdump-qemu-${vm.vmid}-`))
+      .map((e) => ({ volid: e.volid, notes: e.notes ?? '', size: e.size ?? 0 }));
   }
 
   async firewallRules(vm: ManagedVm): Promise<PveRule[]> {

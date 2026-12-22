@@ -57,6 +57,7 @@ export function vmRoutes(deps: RouteDeps): void {
       createsRunning: counts.running,
       createsQueued: counts.queued,
       proxmoxReachable: monitor.reachable,
+      backupsEnabled: ctx.config.pveBackupStorage !== undefined,
     };
   });
 

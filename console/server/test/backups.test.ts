@@ -1,0 +1,219 @@
+// Backups and restoring. Only archives the console made are ever listed or removed, and a half restored VM is
+// never left looking usable.
+import { describe, expect, it } from 'vitest';
+import type { Backup } from '../src/api-types.js';
+import { assertVm101Untouched, ended, run, sent, Stack, waitFor, withVm, type Client, type StackOptions } from './helpers.js';
+
+const OPTIONS: StackOptions = { env: { PVE_BACKUP_STORAGE: 'cephfs' }, sim: { backups: true } };
+
+const list = async (c: Client, id: string) => (await c.get<{ items: Backup[] }>(`/api/vms/${id}/backups`)).body.items;
+const take = (stack: Stack, c: Client, id: string, label = 'nightly') => run(stack, c, id, 'backups', { label });
+const item = async (c: Client, id: string) => (await list(c, id))[0]!.id;
+const restore = (stack: Stack, c: Client, id: string, backup: string) =>
+  run(stack, c, id, `backups/${backup}/restore`, { confirmName: 'web' });
+/** The archives in the simulated storage, as VM numbers. */
+const stateOf = (stack: Stack, id: string) => (stack.db.prepare('SELECT state FROM vms WHERE public_id = ?').get(id) as { state: string }).state;
+const archives = (stack: Stack) => stack.sim.state.backups.map((b) => b.vmid).sort((a, b) => a - b);
+
+describe('backups', () => {
+  it('makes a protected backup, lists it and removes it', async () => {
+    const { stack, bob, id, usage } = await withVm(OPTIONS);
+    expect((await bob.get('/api/options')).body.backupsEnabled).toBe(true);
+    expect(await take(stack, bob, id)).toMatchObject({ state: 'running', job: null });
+    expect(await list(bob, id)).toEqual([
+      expect.objectContaining({ label: 'nightly', state: 'ready', diskGb: 32, sizeBytes: 3 * 1024 ** 3, missing: false }),
+    ]);
+    expect(await usage()).toMatchObject({ backups: 1 });
+    expect(stack.sim.state.backups.at(-1)).toMatchObject({ protected: true, vmid: stack.vmid(id) });
+    // The label stays here: Proxmox only gets the console's own ID.
+    expect(stack.mutations().some((r) => JSON.stringify(r.values).includes('nightly'))).toBe(false);
+
+    await run(stack, bob, id, `backups/${await item(bob, id)}`, {}, 'DELETE');
+    expect(await list(bob, id)).toEqual([]);
+    expect(archives(stack)).toEqual([101, 5000]);
+    expect(await usage()).toMatchObject({ backups: 0 });
+    assertVm101Untouched(stack);
+  });
+
+  it('BK1 without a backup storage there are no backups', async () => {
+    const { stack, bob, id } = await withVm();
+    expect((await bob.get('/api/options')).body.backupsEnabled).toBe(false);
+    const res = await bob.post(`/api/vms/${id}/backups`, { label: 'x' });
+    expect([res.status, res.body.error.code]).toEqual([409, 'BACKUPS_OFF']);
+    expect(await list(bob, id)).toEqual([]);
+    expect(sent(stack, '/vzdump')).toBe(0);
+  });
+
+  it('BK2 restoring brings back the old disk and keeps the current size', async () => {
+    const { stack, bob, id, stop, usage } = await withVm(OPTIONS);
+    await stop();
+    await run(stack, bob, id, 'size', { size: 'large' });
+    await take(stack, bob, id);
+    await run(stack, bob, id, 'size', { size: 'small' });
+    const marker = stack.simVm(id)!.config['description'];
+    const starts = sent(stack, '/start');
+    stack.sim.control.patch(stack.vmid(id), { config: { scsi0: 'vmpool:vm-changed,size=32G' } });
+
+    const vm = await restore(stack, bob, id, await item(bob, id));
+    expect(vm).toMatchObject({ state: 'stopped', size: 'small', cores: 1, memoryMb: 2048, diskGb: 32, job: null });
+    expect(stack.simVm(id)!.config).toMatchObject({ cores: 1, memory: 2048, description: marker });
+    expect(stack.simVm(id)!.config['scsi0']).not.toContain('vm-changed');
+    expect(await usage()).toMatchObject({ diskGb: 32 });
+    expect(sent(stack, '/start')).toBe(starts);
+  });
+
+  it('puts the security group back as it is now', async () => {
+    const { stack, bob, id, stop } = await withVm(OPTIONS);
+    await stop();
+    await take(stack, bob, id);
+    await run(stack, bob, id, 'firewall', { enabled: true, rules: [{ protocol: 'tcp', ports: '22', source: null }] });
+    expect(await restore(stack, bob, id, await item(bob, id))).toMatchObject({ job: null });
+    expect(stack.simVm(id)!.firewall!.rules.map((r) => r['dport'])).toEqual(['22']);
+    expect(String(stack.simVm(id)!.config['net0'])).toContain('firewall=1');
+  });
+
+  it('refuses to restore a running VM, with a snapshot, or over a disk the backup lacks', async () => {
+    const { stack, bob, id, stop } = await withVm(OPTIONS);
+    await take(stack, bob, id);
+    const backup = await item(bob, id);
+    const post = async () => {
+      const res = await bob.post(`/api/vms/${id}/backups/${backup}/restore`, { confirmName: 'web' });
+      return [res.status, res.body.error.code];
+    };
+    expect(await post()).toEqual([409, 'WRONG_STATE']);
+    await stop();
+    await run(stack, bob, id, 'snapshots', { label: 's' });
+    expect(await post()).toEqual([409, 'HAS_SNAPSHOTS']);
+    await run(stack, bob, id, `snapshots/${(await bob.get(`/api/vms/${id}/snapshots`)).body.items[0].id}`, {}, 'DELETE');
+    await run(stack, bob, id, 'disks', { sizeGb: 1 });
+    expect(await post()).toEqual([409, 'DISKS_CHANGED']);
+    expect((await bob.post(`/api/vms/${id}/backups/${backup}/restore`, { confirmName: 'nope' })).body.error.code).toBe('NAME_MISMATCH');
+    expect(stack.mutations().some((r) => r.values['archive'])).toBe(false);
+  });
+
+  it('BK3 a restore that breaks the VM leaves it for an admin', async () => {
+    const { stack, bob, id, stop } = await withVm(OPTIONS);
+    await stop();
+    await take(stack, bob, id);
+    stack.sim.control.inject({ kind: 'restore_breaks_vm' });
+    const vm = await restore(stack, bob, id, await item(bob, id));
+    expect(vm).toMatchObject({ state: 'cleanup_failed', error: { code: 'RESTORE_FAILED' } });
+    const before = stack.mutations().length;
+    expect((await bob.post(`/api/vms/${id}/start`)).status).toBe(409);
+    expect((await bob.post(`/api/vms/${id}/backups/${await item(bob, id)}/restore`, { confirmName: 'web' })).status).toBe(409);
+    expect(stack.mutations()).toHaveLength(before);
+  });
+
+  it('a restore that fails without touching the disks leaves the VM usable', async () => {
+    const { stack, bob, id, stop } = await withVm(OPTIONS);
+    await stop();
+    await take(stack, bob, id);
+    stack.sim.control.inject({ kind: 'task_fail', match: 'qmrestore' });
+    const vm = await restore(stack, bob, id, await item(bob, id));
+    expect(vm).toMatchObject({ state: 'stopped', job: { error: { code: 'RESTORE_FAILED' } } });
+  });
+
+  it('a restore whose reply is lost still finishes', async () => {
+    const { stack, bob, id, stop } = await withVm(OPTIONS);
+    await stop();
+    await take(stack, bob, id);
+    stack.sim.control.inject({ kind: 'reply_lost', method: 'POST', match: '/qemu' });
+    expect(await restore(stack, bob, id, await item(bob, id))).toMatchObject({ state: 'stopped', job: null });
+  });
+
+  it('BK4 deleting a VM removes its backups first and no other ones', async () => {
+    const { stack, bob, id, usage } = await withVm(OPTIONS);
+    await take(stack, bob, id);
+    await take(stack, bob, id, 'second');
+    const vmid = stack.vmid(id);
+    expect((await bob.delete(`/api/vms/${id}`, { confirmName: 'web' })).status).toBe(202);
+    await waitFor(() => stateOf(stack, id) === 'deleted');
+    expect(archives(stack)).toEqual([101, 5000]);
+    const order = stack.mutations().map((r) => `${r.method} ${r.path}`);
+    expect(order.findLastIndex((r) => r.includes('/content/'))).toBeLessThan(order.findIndex((r) => r.startsWith('DELETE') && r.endsWith(`/qemu/${vmid}`)));
+    expect(await usage()).toMatchObject({ backups: 0 });
+    assertVm101Untouched(stack);
+  });
+
+  it('keeps the VM when its backups cannot be removed', async () => {
+    const { stack, bob, id } = await withVm(OPTIONS);
+    await take(stack, bob, id);
+    stack.sim.control.setAcl('/storage/cephfs', ['Datastore.Audit']);
+    await bob.delete(`/api/vms/${id}`, { confirmName: 'web' });
+    const vm = await ended(stack, bob, id);
+    expect(vm).toMatchObject({ state: 'running', job: { error: { code: 'MISSING_PERMISSION' } } });
+    expect(await list(bob, id)).toHaveLength(1);
+    expect(stack.simVm(id)).toBeDefined();
+  });
+
+  it('writes down what is left when the VM is already gone', async () => {
+    const { stack, admin, bob, id, stop } = await withVm(OPTIONS);
+    await take(stack, bob, id);
+    await stop();
+    stack.sim.control.patch(stack.vmid(id), { remove: true });
+    await bob.delete(`/api/vms/${id}`, { confirmName: 'web' });
+    await waitFor(() => stateOf(stack, id) === 'deleted');
+    const entries = (await admin.get('/api/admin/audit')).body.items as { action: string; detail: string }[];
+    expect(entries.find((e) => e.action === 'backup.left_behind')?.detail).toContain('vzdump-qemu-');
+    expect(((await bob.get('/api/audit')).text)).not.toContain('left_behind');
+  });
+
+  it('BK5 a running backup does not hold up another VM', async () => {
+    const { stack, bob, id } = await withVm(OPTIONS, { vms: 2, diskGb: 100, cores: 4, memoryMb: 8192 });
+    const other = await bob.running('other');
+    await run(stack, bob, other.id, 'stop', { mode: 'force' });
+    stack.sim.control.inject({ kind: 'slow', match: '/vzdump', ms: 1500 });
+    await bob.post(`/api/vms/${id}/backups`, { label: 'slow' });
+    await bob.post(`/api/vms/${other.id}/start`);
+    await bob.waitState(other.id, 'running');
+    expect((await bob.vm(id)).job).toMatchObject({ kind: 'backup_create' });
+    expect(await ended(stack, bob, id)).toMatchObject({ job: null });
+  });
+
+  it('BK6 a lost reply to vzdump gives one backup, found by its note', async () => {
+    const { stack, bob, id } = await withVm(OPTIONS);
+    stack.sim.control.inject({ kind: 'reply_lost', match: '/vzdump' });
+    expect(await take(stack, bob, id)).toMatchObject({ job: null });
+    expect(await list(bob, id)).toEqual([expect.objectContaining({ state: 'ready', missing: false })]);
+    expect(archives(stack)).toEqual([101, stack.vmid(id), 5000].sort((a, b) => a - b));
+  });
+
+  it('a backup that fails frees its place', async () => {
+    const { stack, bob, id, usage } = await withVm(OPTIONS);
+    stack.sim.control.inject({ kind: 'task_fail', match: 'vzdump' });
+    expect((await take(stack, bob, id)).job?.error?.code).toBe('BACKUP_FAILED');
+    expect(await list(bob, id)).toEqual([]);
+    expect(await usage()).toMatchObject({ backups: 0 });
+  });
+
+  it('a console killed during a backup ends with one', async () => {
+    const { stack, bob, id } = await withVm(OPTIONS);
+    stack.sim.control.inject({ kind: 'slow', match: '/vzdump', ms: 200 });
+    await bob.post(`/api/vms/${id}/backups`, { label: 'x' });
+    await waitFor(() => sent(stack, '/vzdump') === 1);
+    await stack.restart();
+    expect(await ended(stack, bob, id)).toMatchObject({ job: null });
+    expect(await list(bob, id)).toEqual([expect.objectContaining({ state: 'ready' })]);
+    expect(sent(stack, '/vzdump')).toBe(1);
+  });
+
+  it('says when a backup is gone from the storage, and not when it cannot tell', async () => {
+    const { stack, bob, id } = await withVm(OPTIONS);
+    await take(stack, bob, id);
+    stack.sim.state.backups = stack.sim.state.backups.filter((b) => b.vmid !== stack.vmid(id));
+    expect((await list(bob, id))[0]!.missing).toBe(true);
+    stack.sim.control.setAcl('/storage/cephfs', []);
+    expect((await list(bob, id))[0]!.missing).toBe(false);
+  });
+
+  it('holds the limit and names a missing right', async () => {
+    const { stack, bob, id } = await withVm(OPTIONS, { backups: 1 });
+    stack.sim.control.setAcl('/storage/cephfs', ['Datastore.Audit']);
+    expect((await take(stack, bob, id)).job?.error?.code).toBe('MISSING_PERMISSION');
+    expect(await list(bob, id)).toEqual([]);
+    stack.sim.control.setAcl('/storage/cephfs', ['Datastore.Audit', 'Datastore.AllocateSpace']);
+    await take(stack, bob, id);
+    const res = await bob.post(`/api/vms/${id}/backups`, { label: 'again' });
+    expect([res.status, res.body.error.code]).toEqual([409, 'QUOTA_EXCEEDED']);
+  });
+});

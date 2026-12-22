@@ -1,11 +1,11 @@
 // Test switches: make the fake cluster misbehave in the ways a real one can.
-import { initialState, setStatus, type SimState, type SimVm } from './state.js';
+import { setStatus, type SimState, type SimVm } from './state.js';
 
 export const INJECT_KINDS = [
   'clone_fail_clean', 'clone_partial', 'clone_partial_managed', 'storage_lock_timeout',
   'clone_reply_lost_started', 'clone_reply_lost_not_started', 'configure_fail', 'resize_fail', 'start_fail',
   'shutdown_timeout', 'delete_fail', 'node_offline', 'api_down', 'slow', 'hold', 'add_net_after_clone',
-  'reply_lost', 'task_fail',
+  'reply_lost', 'task_fail', 'restore_breaks_vm',
 ] as const;
 export type InjectKind = (typeof INJECT_KINDS)[number];
 
@@ -84,13 +84,13 @@ export interface SimControl {
   setAcl(path: string, privs: string[] | null, propagate?: boolean): void;
 }
 
-export function createControl(state: SimState, injections: Injections, statusLagMs: number, audit: boolean, onReset: () => void, onChange: (vm: SimVm) => void): SimControl {
+export function createControl(state: SimState, injections: Injections, statusLagMs: number, fresh: () => SimState, onReset: () => void, onChange: (vm: SimVm) => void): SimControl {
   return {
     inject: (i) => injections.add(i),
     reset() {
       onReset();
       injections.clear();
-      Object.assign(state, initialState(audit));
+      Object.assign(state, fresh());
     },
     setAcl(path, privs, propagate = true) {
       if (privs === null) state.acl.delete(path);

@@ -1,8 +1,11 @@
 // What a running VM is doing, read from Proxmox when asked. Each read proves first that the VM is ours.
-import type { MetricPoint, MetricRange, VmLive, VmTask } from '../api-types.js';
+import type { Backup, MetricPoint, MetricRange, VmLive, VmTask } from '../api-types.js';
 import type { Context } from '../context.js';
+import { backupDto, listBackupRows } from '../db/backups.js';
 import type { VmRow } from '../db/vms.js';
 import { AppError } from '../errors.js';
+import { noteFor } from '../jobs/backups.js';
+import { PveError, PveUnreachable } from '../proxmox/client.js';
 import { assertManaged, GuardError, type ManagedVm } from '../proxmox/guard.js';
 import { bootDisks, findDisks } from '../proxmox/parse.js';
 
@@ -64,4 +67,24 @@ export async function tasksOf(ctx: Context, row: VmRow): Promise<VmTask[]> {
     .sort((a, b) => b.startedAt - a.startedAt)
     .slice(0, MAX_TASKS)
     .map((t) => ({ ...t, detail: t.detail === null ? null : withoutNames(t.detail, names) }));
+}
+
+/**
+ * The console's backups of the VM. "missing" is only said when Proxmox answered and did not list one; an
+ * archive the console did not make is never shown.
+ */
+export async function backupsOf(ctx: Context, row: VmRow): Promise<Backup[]> {
+  const rows = listBackupRows(ctx.db, row.id);
+  const found = new Map<string, Set<string>>();
+  if (rows.some((b) => b.state === 'ready')) {
+    try {
+      const vm = await assertManaged(ctx, row.id);
+      for (const storage of new Set(rows.map((b) => b.storage))) {
+        found.set(storage, new Set((await ctx.client.listBackups(vm, storage)).map((e) => e.notes.trim())));
+      }
+    } catch (err) {
+      if (!(err instanceof GuardError || err instanceof PveError || err instanceof PveUnreachable)) throw err;
+    }
+  }
+  return rows.map((b) => backupDto(b, b.state === 'ready' && found.get(b.storage)?.has(noteFor(b.public_id)) === false));
 }

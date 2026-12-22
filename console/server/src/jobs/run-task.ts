@@ -46,7 +46,7 @@ export async function runTask(ctx: JobCtx, job: JobRow, spec: TaskSpec): Promise
       }
       clear();
       // A task can fail although the result is there.
-      if (result.ok || (await isDone(await guard(ctx, job, ctx.now())))) return finished();
+      if (result.ok || (spec.done !== undefined && (await isDone(await guard(ctx, job, ctx.now()))))) return finished();
       throw new JobFailure(spec.failure, result.exit);
     }
 

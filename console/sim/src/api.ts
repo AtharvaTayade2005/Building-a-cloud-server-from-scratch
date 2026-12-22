@@ -11,6 +11,7 @@ import { ApiError, badParam } from './errors.js';
 import { agentInterfaces, isTimeframe, rrdData, usageOf } from './features.js';
 import { allocate, DISK_KEY, removeKey, replaceDisk } from './disks.js';
 import { snapshotRoute } from './snapshots.js';
+import { backupRoute } from './backups.js';
 import { firewallRoute } from './firewall.js';
 import { serveRfb } from './rfb.js';
 import { applyPending, BRIDGES, GIB, listedStatus, memoryBytes, POOL, setStatus, STORAGE, TEMPLATE_POOL, type SimState, type SimVm } from './state.js';
@@ -386,6 +387,11 @@ export function createApi(deps: ApiDeps) {
 
   function route(call: Call): unknown {
     const { method, path, params } = call;
+    const backups = backupRoute({
+      state, method, path, params, requirePriv, startTask, needNode, otherMs: deps.otherMs, vmChanged,
+      breaks: (vmid) => injections.take('restore_breaks_vm', { vmid }) !== undefined,
+    });
+    if (backups !== undefined) return backups;
     let m: RegExpExecArray | null;
     if (method === 'GET' && path === '/version') return { version: state.version, release: state.version.replace(/\.\d+$/, '') };
     if (method === 'GET' && path === '/access/permissions') return permissionsOf(state);
@@ -543,7 +549,7 @@ export function createApi(deps: ApiDeps) {
     try {
       const call = await readCall(req);
       record(call);
-      const vmid = Number(/\/qemu\/(\d+)/.exec(call.path)?.[1] ?? call.params.get('newid'));
+      const vmid = Number(/\/qemu\/(\d+)/.exec(call.path)?.[1] ?? call.params.get('newid') ?? call.params.get('vmid'));
       if (injections.take('api_down', { path: call.path })) throw new DropConnection();
       const hold = injections.take('hold', { path: call.path, vmid, method: call.method });
       if (hold) {

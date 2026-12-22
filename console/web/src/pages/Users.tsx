@@ -17,7 +17,7 @@ function LimitFields({ value, onChange }: { value: Limits; onChange(v: Limits): 
   const field = (key: keyof Limits, label: string, factor = 1) => (
     <Field label={label} type="number" min={0} step={1} required value={value[key] / factor} onChange={(e) => onChange({ ...value, [key]: Math.round(Number(e.target.value) * factor) })} />
   );
-  return <div className="limit-fields">{field('vms', 'VMs')}{field('cores', 'vCPU')}{field('memoryMb', 'Memory (GB)', 1024)}{field('diskGb', 'Disk (GB)')}{field('snapshots', 'Snapshots')}</div>;
+  return <div className="limit-fields">{field('vms', 'VMs')}{field('cores', 'vCPU')}{field('memoryMb', 'Memory (GB)', 1024)}{field('diskGb', 'Disk (GB)')}{field('snapshots', 'Snapshots')}{field('backups', 'Backups')}</div>;
 }
 
 export function Users() {
@@ -56,7 +56,7 @@ export function Users() {
       {data && (
         <div className="scroll">
           <table>
-            <thead><tr><th>User</th><th>Role</th><th>State</th><th>VMs</th><th>vCPU</th><th>Memory</th><th>Disk</th><th>Snapshots</th><th>Actions</th></tr></thead>
+            <thead><tr><th>User</th><th>Role</th><th>State</th><th>VMs</th><th>vCPU</th><th>Memory</th><th>Disk</th><th>Snapshots</th><th>Backups</th><th>Actions</th></tr></thead>
             <tbody>
               {data.items.map((u) => (
                 <tr key={u.id}>
@@ -72,6 +72,7 @@ export function Users() {
                   <td className="nowrap">{u.usage.memoryMb / 1024} of {gb(u.limits.memoryMb)}</td>
                   <td className="nowrap">{u.usage.diskGb} of {u.limits.diskGb} GB</td>
                   <td className="nowrap">{u.usage.snapshots} of {u.limits.snapshots}</td>
+                  <td className="nowrap">{u.usage.backups} of {u.limits.backups}</td>
                   <td>
                     <div className="actions row-actions">
                       <button onClick={() => open({ kind: 'limits', user: u })} aria-label={`Limits of ${u.username}`}>Limits</button>

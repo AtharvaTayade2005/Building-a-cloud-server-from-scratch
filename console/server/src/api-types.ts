@@ -7,7 +7,8 @@ export type VmState =
   | 'deleted' | 'create_failed' | 'cleanup_failed' | 'delete_failed';
 export type JobKind =
   | 'create' | 'start' | 'stop' | 'delete' | 'reboot' | 'reset' | 'pause' | 'resume' | 'change_size' | 'start_at_boot'
-  | 'disk_add' | 'disk_grow' | 'disk_remove' | 'snapshot_create' | 'snapshot_delete' | 'rollback' | 'firewall';
+  | 'disk_add' | 'disk_grow' | 'disk_remove' | 'snapshot_create' | 'snapshot_delete' | 'rollback' | 'firewall'
+  | 'backup_create' | 'backup_delete' | 'restore';
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 export type AuditResult = 'ok' | 'denied' | 'failed';
 
@@ -49,6 +50,8 @@ export interface TemplateOption { id: number; name: string; minDiskGb: number }
 export interface Options {
   sizes: SizeOption[]; templates: TemplateOption[];
   createsRunning: number; createsQueued: number; proxmoxReachable: boolean;
+  /** A storage for backups is configured. */
+  backupsEnabled: boolean;
 }
 
 export interface LaunchInput {
@@ -77,6 +80,8 @@ export interface Snapshot { id: string; label: string; createdAt: number; diskGb
 export interface FirewallRule { protocol: 'tcp' | 'udp' | 'icmp'; ports: string | null; source: string | null; comment: string }
 /** `clusterFirewall`: whether rules take effect at all; null when the console cannot tell. */
 export interface Firewall { enabled: boolean; rules: FirewallRule[]; clusterFirewall: boolean | null }
+/** `missing`: the console made it, but Proxmox no longer lists it. */
+export interface Backup extends Snapshot { sizeBytes: number | null; missing: boolean }
 export interface ConsoleTicket { ticket: string; expiresInSeconds: number }
 
 export interface AdminUser {

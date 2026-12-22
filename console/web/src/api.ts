@@ -1,6 +1,6 @@
 import type {
   AdminStatus, AdminTemplate, AdminUser, ApiErrorBody, Audit, ConsoleTicket, CreatedUser, ErrorInfo,
-  Firewall, FirewallRule, Items, LaunchInput, Limits, Me, MetricPoint, MetricRange, Options, Role, SizeId, Snapshot, SshKey, Vm, VmLive, VmTask,
+  Backup, Firewall, FirewallRule, Items, LaunchInput, Limits, Me, MetricPoint, MetricRange, Options, Role, SizeId, Snapshot, SshKey, Vm, VmLive, VmTask,
 } from '../../server/src/api-types.ts';
 
 export class ApiError extends Error {
@@ -89,6 +89,11 @@ export const api = {
   deleteSnapshot: (id: string, item: string) => call<Vm>('DELETE', `${vmPath(id)}/snapshots/${encodeURIComponent(item)}`),
   rollback: (id: string, item: string, confirmName: string) =>
     call<Vm>('POST', `${vmPath(id)}/snapshots/${encodeURIComponent(item)}/rollback`, { confirmName }),
+  backups: (id: string) => call<Items<Backup>>('GET', `${vmPath(id)}/backups`),
+  makeBackup: (id: string, label: string) => call<Vm>('POST', `${vmPath(id)}/backups`, { label }),
+  deleteBackup: (id: string, item: string) => call<Vm>('DELETE', `${vmPath(id)}/backups/${encodeURIComponent(item)}`, {}),
+  restore: (id: string, item: string, confirmName: string) =>
+    call<Vm>('POST', `${vmPath(id)}/backups/${encodeURIComponent(item)}/restore`, { confirmName }),
   firewall: (id: string) => call<Firewall>('GET', `${vmPath(id)}/firewall`),
   setFirewall: (id: string, enabled: boolean, rules: FirewallRule[]) => call<Vm>('POST', `${vmPath(id)}/firewall`, { enabled, rules }),
   keys: () => call<Items<SshKey>>('GET', '/api/ssh-keys'),

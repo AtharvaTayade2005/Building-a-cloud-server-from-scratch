@@ -64,6 +64,11 @@ export const ERROR_MESSAGES = {
   SNAPSHOT_FAILED: 'The snapshot could not be taken or removed.',
   ROLLBACK_FAILED: 'Rolling back to the snapshot failed.',
   FIREWALL_FAILED: 'The security group could not be applied.',
+  DISKS_CHANGED: 'This VM now has a disk that the backup does not contain.',
+  BACKUP_NOT_FOUND: 'This backup does not exist.',
+  BACKUPS_OFF: 'Backups are not switched on in this console.',
+  BACKUP_FAILED: 'The backup could not be made or removed.',
+  RESTORE_FAILED: "Restoring failed. The VM's disks may be incomplete.",
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_MESSAGES;
@@ -91,6 +96,9 @@ export const STEP_LABELS = {
   rollback: 'Rolling back the disks',
   normalise: "Putting the VM's settings back",
   firewall: 'Applying the security group',
+  backup: 'Working on the backup',
+  restore: 'Restoring the disks',
+  delete_backups: 'Deleting its backups',
 } as const;
 
 export type JobStep = keyof typeof STEP_LABELS;

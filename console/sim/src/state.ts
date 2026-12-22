@@ -45,7 +45,19 @@ export interface SimFirewall {
   rules: Record<string, string | number>[];
 }
 
+export interface SimBackup {
+  volid: string;
+  storage: string;
+  vmid: number;
+  notes: string;
+  size: number;
+  protected: boolean;
+  config: Record<string, string | number>;
+  firewall?: SimFirewall;
+}
+
 export interface SimState {
+  backups: SimBackup[];
   /** The switch in Datacenter > Firewall. Off, as on a new cluster. */
   clusterFirewall: boolean;
   version: string;
@@ -86,19 +98,29 @@ const CONSOLE_POOL_PRIVS = [
   'VM.Snapshot', 'VM.GuestAgent.Audit', 'VM.Backup',
 ];
 
-/** What the console's API token may do (design.md section 6). `audit` adds the optional Sys.Audit. */
-function initialAcl(audit: boolean): Map<string, SimAcl> {
+/** An archive the console did not make. */
+const foreignBackup = (vmid: number, notes: string): SimBackup => ({
+  volid: `${BACKUP_STORAGE}:backup/vzdump-qemu-${vmid}-2026_01_01-00_00_00.vma.zst`,
+  storage: BACKUP_STORAGE, vmid, notes, size: 4 * GIB, protected: true, config: {},
+});
+
+/**
+ * What the console's API token may do (design.md section 6). `audit` adds the optional Sys.Audit, `backups` the
+ * optional right to use the backup storage.
+ */
+function initialAcl(audit: boolean, backups: boolean): Map<string, SimAcl> {
   const give = (privs: string[], propagate = true): SimAcl => ({ privs: [...privs], propagate });
   return new Map([
     [`/pool/${POOL}`, give(CONSOLE_POOL_PRIVS)],
     [`/pool/${TEMPLATE_POOL}`, give(['VM.Audit', 'VM.Clone', 'Pool.Audit'])],
     [`/storage/${STORAGE}`, give(['Datastore.AllocateSpace', 'Datastore.Audit'])],
     ['/sdn/zones/pilot/labnet', give(['SDN.Use'])],
+    ...(backups ? ([[`/storage/${BACKUP_STORAGE}`, give(['Datastore.AllocateSpace', 'Datastore.Audit'])]] as [string, SimAcl][]) : []),
     ...(audit ? ([['/nodes', give(['Sys.Audit'])], ['/', give(['Sys.Audit'], false)]] as [string, SimAcl][]) : []),
   ]);
 }
 
-export function initialState(audit = false): SimState {
+export function initialState(audit = false, backups = false): SimState {
   const vms: SimVm[] = [
     // The real test VM. The console has no rights on it and must never try.
     {
@@ -117,7 +139,8 @@ export function initialState(audit = false): SimState {
     clusterFirewall: false,
     nodes: new Map(['pve1', 'pve3', 'pve4'].map((n) => [n, { online: true }])),
     vms: new Map(vms.map((v) => [v.vmid, v])),
-    acl: initialAcl(audit),
+    acl: initialAcl(audit, backups),
+    backups: [foreignBackup(101, 'nightly'), foreignBackup(5000, 'old owner')],
     storages: new Map([
       [STORAGE, { content: 'images,rootdir', status: 'available', shared: true, used: 200 * GIB, total: 10_000 * GIB }],
       [BACKUP_STORAGE, { content: 'backup,iso,vztmpl', status: 'available', shared: true, used: 200 * GIB, total: 10_000 * GIB }],
