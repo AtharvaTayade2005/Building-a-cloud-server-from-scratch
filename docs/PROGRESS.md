@@ -539,3 +539,19 @@ Command (approved, VM 9000's console):
 | python3 | 3.12.16 | `rpm -q`, `python3 --version` |
 | Node.js | 22.23.4 | `node --version` |
 | qemu-guest-agent | 10.1.0 | `rpm -q`; not tested with Proxmox yet |
+
+### Step 4.3f: Switch on the QEMU guest agent for VM 9000. 22 Dec 2026. **Passed on the second attempt**
+
+Command (approved, pve1): `qm set 9000 --agent enabled=1`, then a full shutdown and start.
+
+- First attempt: the option was set while VM 9000 was still running, so it stayed pending
+  (`qm pending`: `new agent: enabled=1`) and the ping said `No QEMU guest agent configured`. No shutdown task had
+  been recorded, and `qm start` said `already running`.
+- Second attempt: `qm shutdown 9000 --timeout 180` on pve1 (the author's one-time exception to the web UI
+  Shutdown button rule), then `qm start 9000`.
+
+| Check | Result |
+|-------|--------|
+| `qm status 9000` after the shutdown | `stopped`: the copy shuts down cleanly |
+| `qm pending 9000` after the start | `cur agent: enabled=1` |
+| `qm agent 9000 ping` | `QEMU guest agent is not running` just after the start, then OK on the second try |
