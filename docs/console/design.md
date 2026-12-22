@@ -93,8 +93,17 @@ console then cleans up its own partial VM. Before *any* delete, all of these mus
 If one is not true, nothing is deleted and the VM is marked `cleanup_failed` for an admin to look at.
 The same check guards start, stop and the VM screen.
 
-If the reply to the copy request is lost (timeout), the console doesn't know whether the copy began. It looks for a VM
-with its marker instead of blindly trying again.
+**If the reply to the copy request is lost** (timeout), the console doesn't know whether the copy began. It must not
+blindly try again, or there could be two copies. It can't just look for the new VM either: Proxmox adds a VM to
+the pool only when the copy is *finished*, and until then the token has no rights on it, so it's invisible. The
+console therefore looks in its own list of Proxmox copy tasks for one that wasn't there before, and follows that task.
+Only if no copy task exists and the VM ID is still free does it ask again, with the same VM ID (Proxmox refuses a used ID).
+
+For the same reason, a half-copied VM left by a crashed node can't pass the checks above. The console leaves it alone
+and marks the VM `cleanup_failed`, so an admin removes it by hand. That's deliberate: a console that deletes things it can't
+identify is more dangerous than one that asks for help.
+
+If an account is disabled while its VM is being copied, the VM is kept but not started.
 
 A **deletion** stops the VM first, then destroys it. Limits are released only when Proxmox confirms.
 
@@ -135,12 +144,13 @@ A **deletion** stops the VM first, then destroys it. Limits are released only wh
 
 ## 6. What the Proxmox token may do
 
-One user, one privilege-separated token, not root:
+One user, one privilege-separated token, not root. The rights must be given to **both** the user and the token,
+because Proxmox only allows what both have:
 
 | Path | Privileges | Why |
 |------|-----------|-----|
 | `/pool/<console pool>` | VM.Allocate, VM.Audit, VM.PowerMgmt, VM.Console, VM.Config.CPU/Memory/Network/Cloudinit/Disk/Options, Pool.Audit | Manage only VMs in this pool |
-| `/pool/<template pool>` | VM.Audit, VM.Clone | Copy templates, but not change or delete them |
+| `/pool/<template pool>` | VM.Audit, VM.Clone, Pool.Audit | Copy templates, but not change or delete them. Pool.Audit is read-only: without it Proxmox hides which pool a template is in |
 | `/storage/vmpool` | Datastore.AllocateSpace, Datastore.Audit | Create disks |
 | `/sdn/zones/pilot/labnet` | SDN.Use | Attach to the lab network only |
 
