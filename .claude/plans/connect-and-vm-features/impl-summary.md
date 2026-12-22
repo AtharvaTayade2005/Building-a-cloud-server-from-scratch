@@ -55,3 +55,53 @@ Tested only against the simulator. Nothing was run against the real cluster or o
 - To verify on the real cluster: shape of `/access/permissions`; `content` and `status` in `/cluster/resources?type=storage`;
   the VNet in `/nodes/{n}/network?type=any_bridge`; certificate check by address; `npm ci --ignore-scripts` on Windows ARM;
   PowerShell quoting of `--env-file="$HOME\..."`; hidden input in a Windows terminal.
+
+---
+
+# Implementation Summary: milestones 2 to 4
+
+Tested against the simulator only. Nothing has run against a real cluster. Commits: 8868e8c (M2), cb4cfb0 (M3), 3ce92ee (M4), 150d0a6 (docs for all three). Not pushed. Milestones 5 to 8 are not started and have no UI.
+
+## Files Created (under console/)
+| File | Purpose |
+|------|---------|
+| server/src/jobs/{run-task,actions,config}.ts | Send-once task runner; reboot/reset/pause/resume; change size and start at boot |
+| server/src/services/{vm-actions,vm-live,quota}.ts | Action checks and reservation; addresses, graphs, tasks; one limit check |
+| server/src/routes/{vm-features,keys}.ts | New routes |
+| server/src/security/ssh-keys.ts, server/src/db/ssh-keys.ts | Saved SSH keys |
+| sim/src/features.ts | Simulator usage, graphs, guest agent |
+| web/src/components/{Tabs,LineChart}.tsx, web/src/pages/SshKeys.tsx, web/src/pages/vm/*.tsx | Tabbed VM page, graphs, keys page |
+| server/test/{migration,vm-actions,live,keys}.test.ts, web/test/line-chart.test.ts | New suites |
+
+## Files Modified
+The version-2 schema (one migration, with a backup copy first), guard/client/parse, job runner, errors, preflight permissions (VM.GuestAgent.Audit now in use), existing routes, pages, styles, simulator, e2e/run.mjs, and docs/console/*.
+
+## Test Results
+server 218/218 (22 files), sim 25/25, web 8/8, e2e passed, typecheck, build, check:secrets (178 files) and check:bundle passed. Failing: none.
+
+## Existing tests changed
+| Test | Change |
+|------|--------|
+| config.test.ts, admin.test.ts | Expected limits gained `snapshots: 4, backups: 2` (plan 6.1) |
+| web/test/messages.test.ts | `notStages` is computed from all steps (plan 6.3) |
+| ownership.test.ts | One test renamed to include IS1, '5000' added to probed IDs, final assertion made stricter |
+| helpers.ts | Test limits include snapshots and backups |
+
+## PLAN_GAP Items
+| Location | Gap | Default Used |
+|----------|-----|--------------|
+| Users, Dashboard, .env.example, audit detail | Snapshot/backup limits have no feature yet | Stored with defaults 4 and 2, not shown; DEFAULT_MAX_SNAPSHOTS/BACKUPS not listed in .env.example |
+| Options.backupsEnabled, parse.ts withFirewall | Only used by M6/M7 | Not added |
+| services/vm-actions.ts | No caller in M2 | Added in the M3 commit |
+| jobs/run-task.ts | What counts as a send | A request that never left does not count toward the 3 sends |
+| ER1 test | Snapshots don't exist | Tested with VM.PowerMgmt |
+| Change size dialog | Which sizes to offer | All; the server enforces the owner's limit |
+| Guest agent | Console does not set `agent: 1` | Documented as a template step |
+| VM page | Not in plan | "Running for" fact; VmDisk returned by the API but no Storage tab until M5 |
+| vm-live.ts | Proxmox task error texts can name servers and accounts | Scrubbed |
+| vm-live.ts task list | A reused VM number within the same second as creation | Accepted |
+| sim | Config digest only matters for M5 | Implemented now |
+
+## Notes for Reviewer
+- Milestone 4 was first committed with a failing check:secrets (a dummy private-key header in keys.test.ts). The string is now split and the unpushed commit was amended.
+- Unverified: everything about real Proxmox (qmpstatus/paused, pending config, lock texts, rrddata rights, guest agent, task list), the Rocky template with the agent, Podman, the Windows ARM laptop.
