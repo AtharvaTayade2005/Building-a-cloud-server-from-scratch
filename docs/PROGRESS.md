@@ -506,3 +506,18 @@ Commands (approved, VM 9000's console): `hostnamectl set-hostname rocky10-lab`;
 | `ip -br a` | no address on `ens18` |
 
 VM 101 was not changed: its network card stays disconnected and it still holds the hand-set address.
+
+### Step 4.3d: DVD as a package source in VM 9000, install preview. 22 Dec 2026. **Passed**
+
+In VM 9000's console: DVD mounted read-only on `/mnt/dvd`; `/etc/yum.repos.d/dvd.repo` created with `dvdb` (BaseOS)
+and `dvda` (AppStream), `gpgcheck=1`, `enabled=0`. Preview:
+`dnf --repo=dvdb,dvda --assumeno install git gcc gcc-c++ make python3 nodejs qemu-guest-agent`
+
+| Check | Result |
+|-------|--------|
+| Transaction summary | install 90 packages; no upgrades or removals; no missing packages |
+| Size | 137 M of packages, 527 M installed |
+| Node.js version offered | 22.23.4 |
+| End of the run | `Operation aborted`, as expected with `--assumeno`; nothing was installed |
+
+To undo before templating: unmount the DVD, delete `dvd.repo`, and detach the ISO.
