@@ -1,5 +1,9 @@
 export const gb = (mb: number): string => `${mb / 1024} GB`;
 
+/** A VM's size, written the same way on every page. */
+export const specs = (vm: { cores: number; memoryMb: number; diskGb: number }): string =>
+  `${vm.cores} vCPU, ${gb(vm.memoryMb)} memory, ${vm.diskGb} GB disk`;
+
 export function when(ms: number): string {
   return new Date(ms).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 }

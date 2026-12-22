@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from './auth.tsx';
 import { ErrorAlert } from './components/Alert.tsx';
 import { Layout } from './components/Layout.tsx';
+import { Loading } from './components/Loading.tsx';
 import { Activity } from './pages/Activity.tsx';
 import { ChangePassword } from './pages/ChangePassword.tsx';
 import { Dashboard } from './pages/Dashboard.tsx';
@@ -20,7 +21,7 @@ const Screen = lazy(() => import('./pages/Screen.tsx'));
 export function App() {
   const { me, problem } = useAuth();
   if (me === undefined) {
-    return <main className="center">{problem ? <ErrorAlert error={problem} /> : <p role="status">Loading…</p>}</main>;
+    return <main className="center">{problem ? <ErrorAlert error={problem} /> : <Loading />}</main>;
   }
   if (me === null) return <Login />;
   if (me.mustChangePassword) return <ChangePassword forced />;
@@ -29,7 +30,7 @@ export function App() {
   const adminOnly = (page: ReactNode) => (me.role === 'admin' ? page : <NotFound />);
   return (
     <Routes>
-      <Route path="/vms/:id/screen" element={<Suspense fallback={<p className="center">Loading…</p>}><Screen /></Suspense>} />
+      <Route path="/vms/:id/screen" element={<Suspense fallback={<main className="center"><Loading /></main>}><Screen /></Suspense>} />
       <Route element={<Layout />}>
         <Route index element={<Dashboard />} />
         <Route path="/vms" element={<Vms />} />

@@ -4,6 +4,7 @@ import { api, ApiError, type AuditFilter } from '../api.ts';
 import { ACTION_LABEL } from '../actions.ts';
 import { ActivityList } from '../components/ActivityList.tsx';
 import { ErrorAlert } from '../components/Alert.tsx';
+import { Loading } from '../components/Loading.tsx';
 
 const PAGE = 50;
 
@@ -59,7 +60,7 @@ export function Activity() {
         <button>Show</button>
       </form>
       <ErrorAlert error={error} />
-      {items ? <ActivityList items={items} full /> : !error && <p role="status">Loading…</p>}
+      {items ? <ActivityList items={items} full /> : !error && <Loading />}
       {more && items && <button onClick={() => void load(items.at(-1)!.id, () => true)}>Show older entries</button>}
     </>
   );

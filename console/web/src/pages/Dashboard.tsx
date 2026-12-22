@@ -5,9 +5,10 @@ import { useMe } from '../auth.tsx';
 import { ActivityList } from '../components/ActivityList.tsx';
 import { Alert, ErrorAlert } from '../components/Alert.tsx';
 import { isActive } from '../components/JobProgress.tsx';
+import { Loading } from '../components/Loading.tsx';
 import { QuotaBar } from '../components/QuotaBar.tsx';
 import { StateBadge } from '../components/StateBadge.tsx';
-import { gb } from '../format.ts';
+import { specs } from '../format.ts';
 import { usePolling } from '../usePolling.ts';
 
 const MAX_EMPTY_SLOTS = 6;
@@ -27,7 +28,7 @@ function Rack({ me, vms }: { me: Me; vms: Vm[] }) {
           <li key={vm.id}>
             <Link to={`/vms/${vm.id}`} className={`slot slot-${vm.state}`}>
               <strong>{vm.name}</strong>
-              <span className="slot-spec">{vm.cores} vCPU, {gb(vm.memoryMb)} memory, {vm.diskGb} GB disk</span>
+              <span className="slot-spec">{specs(vm)}</span>
               <StateBadge state={vm.state} />
               {isActive(vm.job) && vm.job.percent !== null && <span className="slot-fill" style={{ width: `${vm.job.percent}%` }} />}
             </Link>
@@ -74,7 +75,7 @@ export function Dashboard() {
         <Alert kind="warn" title="The servers aren't answering"><p>Your VMs keep running, but their state below may be out of date.</p></Alert>
       )}
       {user.role === 'admin' && <AdminNotice />}
-      {!data && !error && <p role="status">Loading…</p>}
+      {!data && !error && <Loading />}
       {data && (
         <>
           <Rack me={data.me} vms={data.vms} />
@@ -82,8 +83,8 @@ export function Dashboard() {
             <h2 id="limits-title">Your limits</h2>
             <div className="quotas">
               <QuotaBar label="Processors (vCPU)" used={data.me.usage.cores} limit={data.me.limits.cores} />
-              <QuotaBar label="Memory" used={data.me.usage.memoryMb} limit={data.me.limits.memoryMb} format={gb} />
-              <QuotaBar label="Disk" used={data.me.usage.diskGb} limit={data.me.limits.diskGb} format={(n) => `${n} GB`} />
+              <QuotaBar label="Memory" used={data.me.usage.memoryMb / 1024} limit={data.me.limits.memoryMb / 1024} unit="GB" />
+              <QuotaBar label="Disk" used={data.me.usage.diskGb} limit={data.me.limits.diskGb} unit="GB" />
             </div>
             <p className="hint">Stopped VMs count too, because their disk is still there.</p>
           </section>

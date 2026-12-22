@@ -3,7 +3,7 @@ import { plain, when } from '../format.ts';
 import { ACTION_LABEL, describeResult, describeTarget } from '../actions.ts';
 
 export function ActivityList({ items, full }: { items: Audit[]; full?: boolean }) {
-  if (items.length === 0) return <p className="hint">Nothing here yet.</p>;
+  if (items.length === 0) return <p>Nothing here yet.</p>;
   return (
     <div className="scroll">
       <table>

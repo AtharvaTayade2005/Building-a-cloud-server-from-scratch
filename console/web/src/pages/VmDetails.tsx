@@ -8,6 +8,7 @@ import { ErrorAlert } from '../components/Alert.tsx';
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
 import { Field } from '../components/Field.tsx';
 import { isActive, JobProgress } from '../components/JobProgress.tsx';
+import { Loading } from '../components/Loading.tsx';
 import { StateBadge } from '../components/StateBadge.tsx';
 import { gb, when } from '../format.ts';
 import { usePolling } from '../usePolling.ts';
@@ -39,7 +40,7 @@ export function VmDetails() {
       </>
     );
   }
-  if (!data) return error ? <ErrorAlert error={error} /> : <p role="status">Loading…</p>;
+  if (!data) return error ? <ErrorAlert error={error} /> : <Loading />;
 
   const { vm, activity } = data;
   const busy = isActive(vm.job);
@@ -64,14 +65,14 @@ export function VmDetails() {
 
   return (
     <>
-      <p className="back"><Link to="/vms">All VMs</Link></p>
+      <p className="back"><Link to="/vms">Back to VMs</Link></p>
       <div className="title-row">
         <div className="title-state"><h1>{vm.name}</h1><StateBadge state={vm.state} /></div>
         <div className="actions">
           {vm.state === 'running' && !busy && vm.isMine && <Link className="button primary" to={`/vms/${vm.id}/screen`}>Open screen</Link>}
           {vm.state === 'stopped' && !busy && <button className="primary" onClick={() => void start()}>Start</button>}
           {vm.state === 'running' && !busy && <button onClick={() => setDialog('shutdown')}>Shut down</button>}
-          {vm.state === 'running' && !busy && <button onClick={() => setDialog('force')}>Force stop</button>}
+          {vm.state === 'running' && !busy && <button className="danger" onClick={() => setDialog('force')}>Force stop</button>}
           {(!busy || waiting) && canDelete && <button className="danger" onClick={() => { setTyped(''); setDialog('delete'); }}>{waiting ? 'Cancel launch' : 'Delete'}</button>}
         </div>
       </div>

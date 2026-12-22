@@ -4,8 +4,9 @@ import { api } from '../api.ts';
 import { useMe } from '../auth.tsx';
 import { ErrorAlert } from '../components/Alert.tsx';
 import { isActive } from '../components/JobProgress.tsx';
+import { Loading } from '../components/Loading.tsx';
 import { StateBadge } from '../components/StateBadge.tsx';
-import { gb, when } from '../format.ts';
+import { specs, when } from '../format.ts';
 import { usePolling } from '../usePolling.ts';
 
 export function Vms() {
@@ -29,7 +30,7 @@ export function Vms() {
         </label>
       )}
       <ErrorAlert error={error} />
-      {!data && !error && <p role="status">Loading…</p>}
+      {!data && !error && <Loading />}
       {data?.items.length === 0 && <p>{all ? 'Nobody has a VM yet.' : "You don't have any VMs yet. Launch one to get started."}</p>}
       {data && data.items.length > 0 && (
         <div className="scroll">
@@ -46,7 +47,7 @@ export function Vms() {
                     <StateBadge state={vm.state} />
                     {isActive(vm.job) && vm.job.percent !== null && ` ${Math.floor(vm.job.percent)}%`}
                   </td>
-                  <td>{vm.cores} vCPU, {gb(vm.memoryMb)}, {vm.diskGb} GB disk</td>
+                  <td>{specs(vm)}</td>
                   <td>{vm.templateName}</td>
                   <td className="nowrap">{when(vm.createdAt)}</td>
                   {all && <td>{vm.proxmoxId}</td>}

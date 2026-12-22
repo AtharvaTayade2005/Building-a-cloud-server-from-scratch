@@ -4,7 +4,8 @@ import type { Limits, Me, Options, SizeId, SizeOption, TemplateOption } from '..
 import { api, ApiError } from '../api.ts';
 import { Alert, ErrorAlert } from '../components/Alert.tsx';
 import { Field } from '../components/Field.tsx';
-import { gb } from '../format.ts';
+import { Loading } from '../components/Loading.tsx';
+import { gb, specs } from '../format.ts';
 import { usePolling } from '../usePolling.ts';
 
 const STEPS = ['Name', 'Template', 'Size', 'Login', 'Review'] as const;
@@ -34,7 +35,7 @@ export function Launch() {
     <>
       <h1>Launch a VM</h1>
       <ErrorAlert error={error} />
-      {!data && !error && <p role="status">Loading…</p>}
+      {!data && !error && <Loading />}
       {data && (data.options.templates.length === 0
         ? <Alert kind="warn" title="No templates are approved yet"><p>A template is the ready-made system your VM starts from. Ask an admin to approve one.</p></Alert>
         : <Wizard {...data} />)}
@@ -130,7 +131,7 @@ function Wizard({ me, options }: { me: Me; options: Options }) {
                 <label key={s.id} className={`choice${problem ? ' choice-off' : ''}`}>
                   <input type="radio" name="size" required disabled={problem !== null} checked={s.id === size} onChange={() => setSize(s.id)} />
                   <span>
-                    <strong>{SIZE_NAME[s.id]}</strong> {s.cores} vCPU, {gb(s.memoryMb)} memory, {s.diskGb} GB disk
+                    <strong>{SIZE_NAME[s.id]}</strong> {specs(s)}
                     <span className="hint">{problem ?? SIZE_USE[s.id]}</span>
                   </span>
                 </label>
@@ -159,9 +160,9 @@ function Wizard({ me, options }: { me: Me; options: Options }) {
             <dl className="facts">
               <dt>Name</dt><dd>{name}</dd>
               <dt>Template</dt><dd>{template?.name ?? 'No longer available. Go back and choose another.'}</dd>
-              <dt>Size</dt><dd>{chosen ? `${SIZE_NAME[chosen.id]}: ${chosen.cores} vCPU, ${gb(chosen.memoryMb)} memory, ${chosen.diskGb} GB disk` : 'Not chosen'}</dd>
+              <dt>Size</dt><dd>{chosen ? `${SIZE_NAME[chosen.id]}: ${specs(chosen)}` : 'Not chosen'}</dd>
               <dt>VM login</dt><dd>{ciUser}, with {[password && 'a password', sshKeys.trim() && 'SSH keys'].filter(Boolean).join(' and ')}</dd>
-              <dt>Network</dt><dd>The isolated lab network</dd>
+              <dt>Network</dt><dd>Isolated lab network</dd>
             </dl>
             <p>{ahead > 0 ? `${ahead} other ${ahead === 1 ? 'VM is' : 'VMs are'} being created first. ` : ''}Copying the template can take many minutes. You can close this page while it runs.</p>
           </>

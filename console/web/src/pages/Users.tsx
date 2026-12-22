@@ -5,6 +5,8 @@ import { useMe } from '../auth.tsx';
 import { Alert, ErrorAlert } from '../components/Alert.tsx';
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
 import { Field } from '../components/Field.tsx';
+import { Loading } from '../components/Loading.tsx';
+import { StatusLight } from '../components/StateBadge.tsx';
 import { gb } from '../format.ts';
 import { usePolling } from '../usePolling.ts';
 
@@ -50,17 +52,21 @@ export function Users() {
         </Alert>
       )}
       <ErrorAlert error={error} />
-      {!data && !error && <p role="status">Loading…</p>}
+      {!data && !error && <Loading />}
       {data && (
         <div className="scroll">
           <table>
-            <thead><tr><th>User</th><th>Role</th><th>Account</th><th>VMs</th><th>vCPU</th><th>Memory</th><th>Disk</th><th>Actions</th></tr></thead>
+            <thead><tr><th>User</th><th>Role</th><th>State</th><th>VMs</th><th>vCPU</th><th>Memory</th><th>Disk</th><th>Actions</th></tr></thead>
             <tbody>
               {data.items.map((u) => (
                 <tr key={u.id}>
                   <td><strong>{u.username}</strong></td>
                   <td>{u.role === 'admin' ? 'Admin' : 'User'}</td>
-                  <td>{u.disabled ? <span className="state state-bad">Disabled</span> : <span className="state state-on">{u.mustChangePassword ? 'New password due' : 'Active'}</span>}</td>
+                  <td>
+                    {u.disabled ? <StatusLight tone="bad" label="Disabled" />
+                      : u.mustChangePassword ? <StatusLight tone="wait" label="New password due" />
+                      : <StatusLight tone="on" label="Active" />}
+                  </td>
                   <td className="nowrap">{u.usage.vms} of {u.limits.vms}</td>
                   <td className="nowrap">{u.usage.cores} of {u.limits.cores}</td>
                   <td className="nowrap">{u.usage.memoryMb / 1024} of {gb(u.limits.memoryMb)}</td>

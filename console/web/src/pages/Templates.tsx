@@ -4,6 +4,8 @@ import { api } from '../api.ts';
 import { ErrorAlert } from '../components/Alert.tsx';
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
 import { Field } from '../components/Field.tsx';
+import { Loading } from '../components/Loading.tsx';
+import { StatusLight } from '../components/StateBadge.tsx';
 import { usePolling } from '../usePolling.ts';
 
 export function Templates() {
@@ -16,12 +18,12 @@ export function Templates() {
       <h1>Templates</h1>
       <p>Users can only launch VMs from templates you approve here. The console checks each one first: it must be on the lab network only, and set up for cloud-init, which creates the VM's login.</p>
       <ErrorAlert error={error} />
-      {!data && !error && <p role="status">Loading…</p>}
+      {!data && !error && <Loading />}
       {data?.items.length === 0 && <p>No templates found. Create one in Proxmox and put it in the console's template pool; it then appears here.</p>}
       {data && data.items.length > 0 && (
         <div className="scroll">
           <table>
-            <thead><tr><th>Name</th><th>Proxmox ID</th><th>Smallest disk</th><th>Status</th><th>Actions</th></tr></thead>
+            <thead><tr><th>Name</th><th>Proxmox ID</th><th>Smallest disk</th><th>State</th><th>Actions</th></tr></thead>
             <tbody>
               {data.items.map((t) => (
                 <tr key={t.vmid}>
@@ -29,15 +31,17 @@ export function Templates() {
                   <td>{t.vmid}</td>
                   <td>{t.minDiskGb === null ? 'Unknown' : `${t.minDiskGb} GB`}</td>
                   <td>
-                    {!t.seenInProxmox ? <span className="state state-bad">Missing in Proxmox</span>
-                      : t.approved ? <span className="state state-on">Approved</span>
-                      : <span className="state state-off">Not approved</span>}
+                    {!t.seenInProxmox ? <StatusLight tone="bad" label="Missing in Proxmox" />
+                      : t.approved ? <StatusLight tone="on" label="Approved" />
+                      : <StatusLight tone="off" label="Not approved" />}
                     {t.problems.length > 0 && <ul className="problems">{t.problems.map((p) => <li key={p}>{p}</li>)}</ul>}
                   </td>
                   <td>
-                    {t.approved
-                      ? <button className="danger" onClick={() => setDialog({ kind: 'withdraw', template: t })} aria-label={`Withdraw ${t.name}`}>Withdraw</button>
-                      : <button disabled={t.problems.length > 0 || !t.seenInProxmox} onClick={() => { setName(t.name); setDialog({ kind: 'approve', template: t }); }} aria-label={`Approve ${t.name}`}>Approve</button>}
+                    <div className="actions row-actions">
+                      {t.approved
+                        ? <button className="danger" onClick={() => setDialog({ kind: 'withdraw', template: t })} aria-label={`Withdraw ${t.name}`}>Withdraw</button>
+                        : <button disabled={t.problems.length > 0 || !t.seenInProxmox} onClick={() => { setName(t.name); setDialog({ kind: 'approve', template: t }); }} aria-label={`Approve ${t.name}`}>Approve</button>}
+                    </div>
                   </td>
                 </tr>
               ))}
