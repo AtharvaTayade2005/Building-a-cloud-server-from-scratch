@@ -631,3 +631,22 @@ Commands (VM 9000's console): `systemctl disable --now sshd`, `timedatectl set-t
 | `ls /var/log/anaconda` | installer logs are present |
 
 Next: delete the leftovers, lock root, clear the unique IDs, and shut down.
+
+### Step 4.3k: Final clean-up inside VM 9000. 22 Dec 2026. **Passed**
+
+Done as root in VM 9000's console: deleted `anaconda-ks.cfg`, `/var/log/anaconda`, root's shell history, the
+password-file backups, the SSH host keys and NetworkManager's `secret_key`; emptied the logs; locked root;
+emptied `/etc/machine-id`.
+
+| Check | Result |
+|-------|--------|
+| `passwd -S root` | `L` (locked) |
+| `passwd -S -a`, accounts with a usable password | only `student` |
+| `chage -l student` | `password must be changed` |
+| `ls /root /etc/shadow-` | `/root` empty; no `shadow-` |
+| `ls /etc/ssh` | no `ssh_host_*` files |
+| `wc -c /etc/machine-id` | 0 |
+
+- VM 9000 must not be booted again before it becomes a template, or it gets a new machine ID.
+- VM 9001 was copied before this clean-up, so it still has root's password, the installer files, the logs and the
+  same machine ID. It needs its own clean-up before it becomes a template.
