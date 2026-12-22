@@ -408,3 +408,15 @@ VM 101 did not shut down in time and HA force-killed it at 11:07:37. See the hea
 - Data is available on two copies, but there is no spare: nothing may be restarted on pve1 or pve4.
 - Next: confirm which BMC belongs to pve3 before any power action.
 - Rule from now on: shut VMs down with the web UI's Shutdown button, never by typing `poweroff`.
+
+#### Finding pve3's BMC. 22 Dec 2026. **Identified by elimination; power state still to check**
+
+`ipmitool lan print 1` (read-only) on the two running nodes:
+
+| Node | Result |
+|------|--------|
+| pve1 | static address, one of the three planned BMC addresses. It first printed `Get Device ID command failed: 0x19` and `unexpected ID 0 vs. 1`, then the settings |
+| pve4 | static address, a different one of the three |
+
+- The remaining planned address should be pve3's BMC (mapping recorded outside this file).
+- Before any power action: that BMC's web page must show its server as **off**.
