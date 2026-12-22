@@ -120,29 +120,44 @@ sudo podman load -i cloud-console-1.0.0.tar
 
 ## 4. Secrets and settings (on the console VM)
 
+Run these one at a time. Every path is written in full on purpose, so nothing else on the machine can be changed by mistake.
+
 ```bash
 sudo install -d -m 700 /etc/cloud-console
 sudo install -d -m 700 -o 10001 -g 10001 /etc/cloud-console/secrets /var/lib/cloud-console
-cd /etc/cloud-console/secrets
-openssl rand -base64 32 | sudo tee app_secret >/dev/null          # encrypts VM passwords while a VM is being created
-openssl rand -base64 18 | sudo tee admin_password >/dev/null      # first admin login; you must change it
-sudo sh -c 'umask 077; cat > pve_token_secret'                    # paste the token secret, Enter, then Ctrl+D
-sudo chown 10001:10001 *; sudo chmod 400 *
+openssl rand -base64 32 | sudo tee /etc/cloud-console/secrets/app_secret >/dev/null       # encrypts VM passwords while a VM is being created
+openssl rand -base64 18 | sudo tee /etc/cloud-console/secrets/admin_password >/dev/null   # first admin login; you must change it
+sudo tee /etc/cloud-console/secrets/pve_token_secret >/dev/null                           # paste the token secret, Enter, then Ctrl+D
+for f in app_secret admin_password pve_token_secret; do
+  sudo chown 10001:10001 "/etc/cloud-console/secrets/$f"
+  sudo chmod 400 "/etc/cloud-console/secrets/$f"
+done
+sudo ls -l /etc/cloud-console/secrets
 ```
+
+Expected: three files, each `-r--------` and owned by `10001`.
 
 (10001 is the user the program runs as inside the container. It isn't root on purpose.)
 
 **Proxmox's certificate authority.** The console refuses to talk to a server it can't identify. Copy the cluster's CA certificate (it's public, not a secret):
 
 ```bash
-scp root@<PVE_NODE_ADDRESS>:/etc/pve/pve-root-ca.pem /tmp/ && sudo install -m 444 /tmp/pve-root-ca.pem /etc/cloud-console/secrets/pve-ca.pem
-openssl s_client -connect <PVE_NODE_ADDRESS>:8006 -CAfile /etc/cloud-console/secrets/pve-ca.pem </dev/null 2>/dev/null | grep "Verify return code"
+scp root@<PVE_NODE_ADDRESS>:/etc/pve/pve-root-ca.pem /tmp/pve-root-ca.pem
+sudo install -m 444 /tmp/pve-root-ca.pem /etc/cloud-console/secrets/pve-ca.pem
+sudo openssl s_client -connect <PVE_NODE_ADDRESS>:8006 -verify_hostname <PVE_NODE_NAME> \
+  -CAfile /etc/cloud-console/secrets/pve-ca.pem </dev/null | grep "Verify return code"
 ```
 
-Expected: `Verify return code: 0 (ok)`.
+Expected: `Verify return code: 0 (ok)`. `hostname mismatch` means `<PVE_NODE_NAME>` isn't the name in the node's certificate.
 
-**A certificate for the console itself.** Ask the data centre admin for one for `<CONSOLE_HOST>`; save it as `tls.crt` and `tls.key` in the same
-folder, with the same owner. Without HTTPS, passwords cross the campus network in readable form, so don't open the console to users without it.
+**A certificate for the console itself.** Ask the data centre admin for one for `<CONSOLE_HOST>` and put it in place:
+
+```bash
+sudo install -m 400 -o 10001 -g 10001 <YOUR_CERTIFICATE_FILE> /etc/cloud-console/secrets/tls.crt
+sudo install -m 400 -o 10001 -g 10001 <YOUR_KEY_FILE>         /etc/cloud-console/secrets/tls.key
+```
+
+Without HTTPS, passwords cross the campus network in readable form, so don't open the console to users without it.
 
 Copy `console/.env.example` to `/etc/cloud-console/console.env` and fill in:
 
@@ -184,11 +199,15 @@ sudo firewall-cmd --permanent --add-service=https && sudo firewall-cmd --reload
 ## 6. First use, in this order
 
 1. Open `https://<CONSOLE_HOST>`, log in as `admin` with the password from `admin_password`, and choose your own.
-2. `sudo rm /etc/cloud-console/secrets/admin_password`, and remove the `BOOTSTRAP_ADMIN_PASSWORD_FILE` line.
+2. `sudo rm /etc/cloud-console/secrets/admin_password`, and remove the `BOOTSTRAP_ADMIN_PASSWORD_FILE` line from
+   `console.env`. Then make the container again so it forgets the setting: `sudo podman rm -f cloud-console` and the `podman run` command of step 5.
+   Your data is in `/var/lib/cloud-console` and is kept.
 3. Templates: approve your template. If it's refused, the page lists what to fix.
 4. Go through the [checks for the real cluster](testing.md#checks-to-do-on-the-real-cluster) with one test VM **before** adding any user.
 
 ## 7. Keep it healthy
+
+**Changed `console.env`?** Podman reads it only when a container is *made*, so a restart isn't enough. Run `sudo podman rm -f cloud-console`, then step 5's `podman run` again.
 
 **Nightly backup warning.** The cluster's 02:00 job backs up **every** VM, so it will include all student VMs, over slow storage, and
 a VM is locked while it's being backed up. Decide before opening the console: keep that, or limit the job to chosen VMs.
@@ -205,8 +224,12 @@ Copy the archive off the machine. Keep `app_secret` too, but somewhere else.
 
 **Update:** back up, load the new image, `sudo podman rm -f cloud-console`, and run step 5 with the new version. To go back, use the old version and the backup.
 
-**Replace the token** (if it may have leaked): `pveum user token remove console@pve web`, then repeat the token and rights commands of step 1, save the new secret, and
-`sudo podman restart cloud-console`.
+**Replace the token** (if it may have leaked). Stop the console first; otherwise a VM being copied at that moment fails, because its token stops working:
+
+1. `sudo podman stop cloud-console`
+2. On the Proxmox node: `pveum user token remove console@pve web`, then the token and rights commands of step 1 again.
+3. Save the new secret with the `pve_token_secret` commands of step 4.
+4. `sudo podman start cloud-console`. Unfinished work continues.
 
 ## 8. If something goes wrong
 
@@ -217,4 +240,6 @@ Copy the archive off the machine. Keep `app_secret` too, but somewhere else.
 | Login says the address is wrong | `PUBLIC_URL` differs from the browser's address | Make them equal, restart |
 | Copy fails with "command timed out" | Storage too slow | Check the 100 Mbit/s links; try again when quiet |
 | "Needs an admin" | The console couldn't prove a leftover VM is its own | Look at that VM ID in Proxmox; remove it by hand **only if** its name matches and it's in the console's number range; then press Delete in the console |
+| A VM stays "busy" for hours with no progress | An internal error stopped its job | `sudo podman restart cloud-console`; it picks the job up again |
+| "Deletion failed" for a VM that is already gone | Someone removed it in Proxmox, and another VM now has its number | Safe but permanent in v1: the console won't touch a VM it can't identify. The entry keeps counting towards that user's limits, so raise them by one VM |
 | VM has no network address | `labnet` has no DHCP server | Expected in v1. The VM screen still works |

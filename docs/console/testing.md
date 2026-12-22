@@ -27,7 +27,7 @@ npm run check:bundle    # no token names or outside links in the browser files
 | Disabling an account ends its page access and closes its open VM screen at once | `console`, `auth` |
 | Limits hold when requests arrive together | `quota` |
 | Unapproved or withdrawn templates, and any card on `vmbr0`, are refused | `templates`, `create`, `config` |
-| After a crash at any step, a VM is never copied twice | `recovery` |
+| After a crash at the steps tried (during the copy, when its reply is lost, set-up, disk, start, cleanup, delete), work continues and a VM is never copied twice | `recovery` |
 | Cleanup and delete touch only VMs with the console's own marker | `cleanup-guard` |
 | The Proxmox token never appears in answers, logs or the browser files | `secrets`, `check:bundle` |
 | Admin pages refuse normal users; the activity log can't be edited | `admin` |
@@ -47,9 +47,11 @@ Do these with **one test VM**, before any user gets an account. Write the result
 | 4 | Open its screen and log in | A picture; keys work; the cloud-init login works | Not confirmed that this Proxmox version accepts an API token for the screen. A serial display may behave differently |
 | 5 | In Proxmox, look at the VM | In the pool `cloud-console`, one card on `labnet`, right CPU, memory and disk | |
 | 6 | Shut down, start, force stop, delete | Each works; afterwards `rbd ls vmpool` shows no disk left over | |
-| 7 | Restart the console while a copy runs | The same copy continues; there is no second VM | Real interrupted tasks may report differently |
-| 8 | As a second user, open the first user's VM address | "VM not found" | |
-| 9 | Disable the test user while their screen is open | The screen closes at once | |
-| 10 | `ha-manager status` and VM 101's uptime | Unchanged | The console must never touch it |
+| 7 | Shut down, then press Start as soon as you can. Then delete a VM while it runs | Both work the first time | Proxmox's VM list can be about 10 seconds behind. The console asks for the live state instead, but only the simulator has confirmed that |
+| 8 | While a VM is being backed up, try to stop and delete it | "Proxmox is using this VM"; after the backup, Delete works | How Proxmox reports a locked VM is partly an assumption |
+| 9 | Restart the console while a copy runs | The same copy continues; there is no second VM | Real interrupted tasks may report differently |
+| 10 | As a second user, open the first user's VM address | "VM not found" | |
+| 11 | Disable the test user while their screen is open | The screen closes at once | |
+| 12 | `ha-manager status` and VM 101's uptime | Unchanged | The console must never touch it |
 
 Also not tested: real load with many users, real Ceph timeouts, Podman, building on the ARM laptop, and backups running at the same moment.

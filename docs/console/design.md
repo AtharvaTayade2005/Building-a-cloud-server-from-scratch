@@ -114,7 +114,7 @@ A **deletion** stops the VM first, then destroys it. Limits are released only wh
 - The user row is read from the database on every request. Nothing about permissions is cached in the browser or the cookie.
 - **Disabling an account** deletes its sessions and tickets, closes its open VM screens immediately, and stops its queued creations.
   Resetting a password does the same for sessions and screens. The user's VMs are kept.
-- Login attempts are rate-limited per account and per address. The error never says whether the user name exists.
+- Login attempts are rate-limited. The strict limit counts one account *from one address*, so a stranger can't lock the real admin out by typing wrong passwords. A looser limit per account slows down guessing from many addresses. The error never says whether the user name exists.
 - The last active admin can't be disabled or demoted.
 
 **Ownership (the most important rule)**
