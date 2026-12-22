@@ -11,7 +11,7 @@ import { attachedDisks } from '../proxmox/parse.js';
 import { normalise, syncFromConfig } from './config.js';
 import { finish } from './outcome.js';
 import { guard, realStatus } from './power.js';
-import { runTask } from './run-task.js';
+import { runTask, TaskStillRunning } from './run-task.js';
 import {
   describeError, JobFailure, MINUTE, retry, save, Stopped, Superseded, type JobCtx,
 } from './wait-task.js';
@@ -19,7 +19,7 @@ import {
 export const noteFor = (publicId: string) => `cloud-console-backup:${publicId}`;
 
 const options = (job: JobRow) => JSON.parse(job.options) as JobOptions;
-const slowMinutes = (ctx: JobCtx) => ctx.config.cloneTimeoutMs / MINUTE;
+const backupMinutes = (ctx: JobCtx) => ctx.config.backupTimeoutMs / MINUTE;
 
 function backupOf(ctx: JobCtx, job: JobRow): BackupRow {
   const row = findBackup(ctx.db, options(job).itemId as string, job.vm_id);
@@ -107,15 +107,18 @@ async function makeBackup(ctx: JobCtx, job: JobRow, row: BackupRow): Promise<Bac
   }
   await runTask(ctx, job, {
     failure: 'BACKUP_FAILED',
-    minutes: slowMinutes(ctx),
+    minutes: backupMinutes(ctx),
     repeatable: true,
     // vzdump can wait hours for the node's lock, with no lock on the VM and no archive to see.
     taskType: 'vzdump',
     done: async (vm) => (await archivesOf(ctx, vm, row)).length > 0,
     send: (vm) => ctx.client.backup(vm, row.storage, noteFor(row.public_id)),
   });
-  const [entry] = await lookFor(ctx, job, row);
-  if (!entry) throw new JobFailure('BACKUP_FAILED', 'Proxmox finished, but the backup is not in its list.');
+  const found = await lookFor(ctx, job, row);
+  if (found.length === 0) throw new JobFailure('BACKUP_FAILED', 'Proxmox finished, but the backup is not in its list.');
+  // vzdump writes the note first and protects the archive afterwards. Unprotected, the nightly job may remove it.
+  const entry = found.find((e) => e.protected);
+  if (!entry) throw new JobFailure('BACKUP_FAILED', 'The copy was made but could not be protected from pruning. Delete it and try again.');
   return entry;
 }
 
@@ -131,6 +134,8 @@ async function isStored(ctx: JobCtx, job: JobRow, row: BackupRow): Promise<boole
 
 export async function advanceBackup(ctx: JobCtx, job: JobRow): Promise<void> {
   const making = job.kind === 'backup_create';
+  // What to show if Proxmox cannot be asked at the end.
+  const before = (getVm(ctx.db, job.vm_id) as VmRow).state as 'running' | 'stopped';
   let row: BackupRow | undefined;
   let entry: BackupEntry | undefined;
   try {
@@ -142,10 +147,11 @@ export async function advanceBackup(ctx: JobCtx, job: JobRow): Promise<void> {
     const error = describeError(ctx, err, 'BACKUP_FAILED');
     // A backup that was certainly not made frees its place. In any doubt the row stays and counts.
     // Without the rights checked nothing has been sent yet.
-    const gone = making && row !== undefined && (!options(job).checked || (await isStored(ctx, job, row)) === false);
+    const gone = making && row !== undefined && !(err instanceof TaskStillRunning)
+      && (!options(job).checked || (await isStored(ctx, job, row)) === false);
     const id = row?.id;
     finish(ctx, job, {
-      ...(await realStatus(ctx, job, 'stopped')), vmError: error, jobError: error,
+      ...(await realStatus(ctx, job, before)), vmError: error, jobError: error,
       also: (db) => {
         if (id === undefined) return;
         if (gone) deleteBackupRow(db, id);
@@ -156,12 +162,12 @@ export async function advanceBackup(ctx: JobCtx, job: JobRow): Promise<void> {
   }
   const { id } = row;
   finish(ctx, job, {
-    ...(await realStatus(ctx, job, 'stopped')),
+    ...(await realStatus(ctx, job, before)),
     also: (db) => (entry ? setBackupReady(db, id, entry.volid, entry.size) : deleteBackupRow(db, id)),
   });
 }
 
-/** Whether the VM is still one the console recognises, unlocked and with all the disks it had. */
+/** After a successful restore: whether the VM is still recognised, unlocked and with all the disks it had. */
 async function isWhole(ctx: JobCtx, job: JobRow): Promise<boolean> {
   try {
     const deadline = ctx.now() + 5 * MINUTE;
@@ -191,7 +197,8 @@ async function sendRestore(ctx: JobCtx, job: JobRow): Promise<void> {
   // Restoring the same archive again gives the same result, so it may be repeated after a lost reply.
   await runTask(ctx, job, {
     failure: 'RESTORE_FAILED',
-    minutes: slowMinutes(ctx),
+    minutes: backupMinutes(ctx),
+    noTimeLimit: true,
     repeatable: true,
     hidesVm: true,
     taskType: 'qmrestore',
@@ -213,8 +220,11 @@ export async function advanceRestore(ctx: JobCtx, job: JobRow): Promise<void> {
   } catch (err) {
     if (err instanceof Stopped || err instanceof Superseded || ctx.signal.aborted) throw err;
     const error = describeError(ctx, err, 'RESTORE_FAILED');
-    const nothingSent = job.step === 'restore' && job.upid === null && !options(job).sends;
-    if (!nothingSent && !(await isWhole(ctx, job))) {
+    // Proxmox frees the old volumes early, so after a restore task that failed the settings can name disks that
+    // are gone. Only a restore that certainly never began, or found the VM locked, leaves the VM usable.
+    const sends = options(job).sends ?? 0;
+    const began = job.upid !== null || (sends > 0 && !(sends === 1 && error.code === 'VM_LOCKED'));
+    if (job.step === 'restore' ? began : !(await isWhole(ctx, job))) {
       // Half restored: nobody may start or change it until an admin has looked.
       finish(ctx, job, { state: 'cleanup_failed', vmError: error, jobError: error });
       return;

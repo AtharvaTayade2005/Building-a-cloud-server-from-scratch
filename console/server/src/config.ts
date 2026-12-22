@@ -48,6 +48,8 @@ export interface Config {
   cloneMode: 'full' | 'linked';
   createConcurrency: number;
   cloneTimeoutMs: number;
+  /** How long a backup may take, waiting for the nightly job included. Restores are never stopped. */
+  backupTimeoutMs: number;
   bootstrapAdminUser: string;
   bootstrapAdminPassword?: string;
   /** Why the first password cannot be used. Matters only while there are no users. */
@@ -213,6 +215,7 @@ export function loadConfig(env: NodeJS.ProcessEnv, readFile: (p: string) => stri
     cloneMode: cloneMode as 'full' | 'linked',
     createConcurrency: int('CREATE_CONCURRENCY', 1, 1, 4),
     cloneTimeoutMs: int('CLONE_TIMEOUT_MINUTES', 180, 5, 1440) * minutes,
+    backupTimeoutMs: int('BACKUP_TIMEOUT_MINUTES', 720, 5, 10_080) * minutes,
     bootstrapAdminUser,
     bootstrapAdminPassword,
     bootstrapAdminProblem,

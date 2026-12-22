@@ -2,6 +2,7 @@
 // never left looking usable.
 import { describe, expect, it } from 'vitest';
 import type { Backup } from '../src/api-types.js';
+import { PveUnreachable } from '../src/proxmox/client.js';
 import { assertVm101Untouched, ended, run, sent, Stack, waitFor, withVm, type Client, type StackOptions } from './helpers.js';
 
 const OPTIONS: StackOptions = { env: { PVE_BACKUP_STORAGE: 'cephfs' }, sim: { backups: true } };
@@ -104,13 +105,95 @@ describe('backups', () => {
     expect(stack.mutations()).toHaveLength(before);
   });
 
-  it('a restore that fails without touching the disks leaves the VM usable', async () => {
+  it('a restore that Proxmox refuses leaves the VM usable', async () => {
     const { stack, bob, id, stop } = await withVm(OPTIONS);
     await stop();
     await take(stack, bob, id);
+    stack.sim.control.setAcl('/storage/vmpool', ['Datastore.Audit']);
+    const vm = await restore(stack, bob, id, await item(bob, id));
+    expect(vm).toMatchObject({ state: 'stopped', job: { error: { code: 'MISSING_PERMISSION' } } });
+  });
+
+  it('R19 a restore whose task failed is not trusted, even if the disk names look right', async () => {
+    const { stack, bob, id, stop } = await withVm(OPTIONS);
+    await stop();
+    await take(stack, bob, id);
+    // Proxmox frees the old volumes early. What it leaves can name disks that are no longer there.
     stack.sim.control.inject({ kind: 'task_fail', match: 'qmrestore' });
     const vm = await restore(stack, bob, id, await item(bob, id));
-    expect(vm).toMatchObject({ state: 'stopped', job: { error: { code: 'RESTORE_FAILED' } } });
+    expect(vm).toMatchObject({ state: 'cleanup_failed', error: { code: 'RESTORE_FAILED' } });
+    expect((await bob.post(`/api/vms/${id}/start`)).status).toBe(409);
+  });
+
+  it('a restore that found the VM locked leaves it usable', async () => {
+    const { stack, bob, id, stop } = await withVm(OPTIONS);
+    await stop();
+    await take(stack, bob, id);
+    const backup = await item(bob, id);
+    stack.sim.control.inject({ kind: 'hold', method: 'POST', match: '/qemu', ms: 200 });
+    await bob.post(`/api/vms/${id}/backups/${backup}/restore`, { confirmName: 'web' });
+    await waitFor(() => stack.mutations().some((r) => r.values['archive']));
+    stack.sim.control.patch(stack.vmid(id), { lock: 'backup' });
+    expect(await ended(stack, bob, id)).toMatchObject({ state: 'stopped', job: { error: { code: 'VM_LOCKED' } } });
+  });
+
+  it('R6 a restore is never stopped for taking long', async () => {
+    const { stack, bob, id, stop } = await withVm({ ...OPTIONS, sim: { backups: true, otherMs: 400 } });
+    await stop();
+    await take(stack, bob, id);
+    stack.app.ctx.config.cloneTimeoutMs = 100;
+    expect(await restore(stack, bob, id, await item(bob, id))).toMatchObject({ state: 'stopped', job: null });
+    expect(stack.mutations().some((r) => r.method === 'DELETE' && r.path.includes('/tasks/'))).toBe(false);
+  });
+
+  it('R6 backups have their own time limit', async () => {
+    const { stack, bob, id } = await withVm({ ...OPTIONS, sim: { backups: true, otherMs: 300 } });
+    stack.app.ctx.config.cloneTimeoutMs = 50;
+    expect(await take(stack, bob, id)).toMatchObject({ job: null });
+  });
+
+  it('R17 a backup task that could not be stopped keeps its place', async () => {
+    const { stack, bob, id, usage } = await withVm(OPTIONS);
+    stack.app.ctx.config.cloneTimeoutMs = stack.app.ctx.config.backupTimeoutMs = 100;
+    stack.sim.control.inject({ kind: 'backup_queued', ms: 3000 });
+    stack.sim.control.inject({ kind: 'hold', method: 'DELETE', match: '/tasks/', ms: 700 });
+    expect((await take(stack, bob, id)).job?.error?.code).toBe('BACKUP_FAILED');
+    expect(await list(bob, id)).toEqual([expect.objectContaining({ state: 'unknown' })]);
+    expect(await usage()).toMatchObject({ backups: 1 });
+  });
+
+  it('R20 an archive that is not protected is not called ready', async () => {
+    const { stack, bob, id } = await withVm(OPTIONS);
+    stack.sim.control.inject({ kind: 'protect_fail' });
+    expect((await take(stack, bob, id)).job?.error?.code).toBe('BACKUP_FAILED');
+    expect(await list(bob, id)).toEqual([expect.objectContaining({ state: 'unknown' })]);
+    await run(stack, bob, id, `backups/${await item(bob, id)}`, {}, 'DELETE');
+    expect(await list(bob, id)).toEqual([]);
+  });
+
+  it('R12 a running VM is not shown as stopped when Proxmox stops answering at the end', async () => {
+    const { stack, bob, id } = await withVm(OPTIONS);
+    const client = stack.app.ctx.client;
+    const [taskStatus, listBackups, getStatus] = [
+      client.taskStatus.bind(client), client.listBackups.bind(client), client.getStatus.bind(client),
+    ];
+    let over = false;
+    let gone = false;
+    client.taskStatus = async (upid) => {
+      const status = await taskStatus(upid);
+      over ||= !status.running;
+      return status;
+    };
+    // The last thing the job reads is the list after the task; from then on Proxmox is silent.
+    client.listBackups = async (vm, storage) => {
+      const answer = await listBackups(vm, storage);
+      gone ||= over;
+      return answer;
+    };
+    client.getStatus = async (node, vmid) => (gone ? Promise.reject(new PveUnreachable('gone', false)) : getStatus(node, vmid));
+    await bob.post(`/api/vms/${id}/backups`, { label: 'x' });
+    await waitFor(() => stack.step(id)!.status === 'succeeded' || stack.step(id)!.status === 'failed');
+    expect(stateOf(stack, id)).toBe('running');
   });
 
   it('a restore whose reply is lost still finishes', async () => {

@@ -421,6 +421,7 @@ export function createApi(deps: ApiDeps) {
       state, method, path, params, requirePriv, startTask, needNode, otherMs: deps.otherMs, vmChanged,
       breaks: (vmid) => injections.take('restore_breaks_vm', { vmid }) !== undefined,
       queuedMs: (vmid) => injections.take('backup_queued', { vmid })?.ms ?? 0,
+      unprotected: (vmid) => injections.take('protect_fail', { vmid }) !== undefined,
     });
     if (backups !== undefined) return backups;
     let m: RegExpExecArray | null;
@@ -536,7 +537,10 @@ export function createApi(deps: ApiDeps) {
         if (vm.agent?.down) throw new ApiError(500, 'QEMU guest agent is not running');
         return agentInterfaces(vm);
       }
-      const vmCall = { state, vm, method, sub, params, requirePriv, startTask, otherMs: deps.otherMs, vmChanged };
+      const vmCall = {
+        state, vm, method, sub, params, requirePriv, startTask, otherMs: deps.otherMs, vmChanged,
+        faulty: (kind: 'snapshot_half' | 'snapshot_delete_half') => injections.take(kind, { vmid }) !== undefined,
+      };
       const snapshot = snapshotRoute(vmCall);
       const answer = snapshot === undefined ? firewallRoute(vmCall) : snapshot;
       if (answer !== undefined) return answer;

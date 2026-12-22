@@ -44,6 +44,8 @@ export interface BackupEntry {
   volid: string;
   notes: string;
   size: number;
+  /** Protected archives are left alone by the nightly job's pruning. */
+  protected: boolean;
 }
 
 /** The figures are only there if the token has Sys.Audit on the node. */
@@ -522,21 +524,24 @@ export class ProxmoxClient {
     return { uptime: numberOrNull(d['uptime']), cpu: numberOrNull(d['cpu']), mem: numberOrNull(d['mem']), maxmem: numberOrNull(d['maxmem']) };
   }
 
-  /** The names Proxmox has for this VM's snapshots. */
-  async listSnapshots(vm: ManagedVm): Promise<string[]> {
-    const data = (await this.get(`${this.path(vm)}/snapshot`)) as { name: string }[];
+  /**
+   * The names Proxmox has for this VM's snapshots. Proxmox writes the entry before it makes the volumes and marks it
+   * with "snapstate" until they are all there, so only an unmarked entry can be rolled back to.
+   */
+  async listSnapshots(vm: ManagedVm): Promise<{ name: string; complete: boolean }[]> {
+    const data = (await this.get(`${this.path(vm)}/snapshot`)) as { name: string; snapstate?: string }[];
     // "current" stands for the VM as it is now and is not a snapshot.
-    return data.map((s) => s.name).filter((name) => name !== 'current');
+    return data.filter((s) => s.name !== 'current').map((s) => ({ name: s.name, complete: !s.snapstate }));
   }
 
   /** This VM number's archives. The token only sees those of VMs it has VM.Backup on. */
   async listBackups(vm: ManagedVm, storage: string): Promise<BackupEntry[]> {
     const data = (await this.get(`/nodes/${enc(vm.node)}/storage/${enc(storage)}/content`, {
       content: 'backup', vmid: String(vm.vmid),
-    })) as { volid: string; notes?: string; size?: number }[];
+    })) as { volid: string; notes?: string; size?: number; protected?: number }[];
     return data
       .filter((e) => e.volid.includes(`vzdump-qemu-${vm.vmid}-`))
-      .map((e) => ({ volid: e.volid, notes: e.notes ?? '', size: e.size ?? 0 }));
+      .map((e) => ({ volid: e.volid, notes: e.notes ?? '', size: e.size ?? 0, protected: Boolean(e.protected) }));
   }
 
   async firewallRules(vm: ManagedVm): Promise<PveRule[]> {

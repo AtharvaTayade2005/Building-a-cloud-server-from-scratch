@@ -6,6 +6,7 @@ export const INJECT_KINDS = [
   'clone_reply_lost_started', 'clone_reply_lost_not_started', 'configure_fail', 'resize_fail', 'start_fail',
   'shutdown_timeout', 'delete_fail', 'node_offline', 'api_down', 'slow', 'hold', 'add_net_after_clone',
   'reply_lost', 'task_fail', 'restore_breaks_vm', 'delete_pending', 'backup_queued',
+  'snapshot_half', 'snapshot_delete_half', 'protect_fail',
 ] as const;
 export type InjectKind = (typeof INJECT_KINDS)[number];
 

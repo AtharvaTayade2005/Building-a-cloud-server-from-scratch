@@ -23,9 +23,17 @@ export interface TaskSpec {
    * Proxmox's task list before anything is sent again.
    */
   taskType?: string;
+  /**
+   * Stopping the task half way would destroy data, so it is followed until it ends however long that takes. The
+   * job still stops with the console and carries on after the next start. `minutes` then covers only the sending.
+   */
+  noTimeLimit?: boolean;
   /** Waits for what Proxmox does after the task has succeeded. The task ID stays saved meanwhile. */
   after?: () => Promise<void>;
 }
+
+/** The task took too long, and it was not seen to end: it may still finish. */
+export class TaskStillRunning extends JobFailure {}
 
 const MAX_SENDS = 3;
 /** How far the console's clock may be from the node's. Older tasks are ruled out by the list saved before sending. */
@@ -53,21 +61,28 @@ export async function runTask(ctx: JobCtx, job: JobRow, spec: TaskSpec): Promise
     check(ctx);
     if (job.upid) {
       const upid = job.upid;
-      const result = await waitTask(ctx, upid, deadline);
+      const result = await waitTask(ctx, upid, spec.noTimeLimit ? Infinity : deadline);
       if (result?.ok) await spec.after?.();
       if (!result) {
+        let ended = false;
         try {
           await ctx.client.stopTask(upid);
-          await waitTask(ctx, upid, ctx.now() + 5 * MINUTE);
+          ended = (await waitTask(ctx, upid, ctx.now() + 5 * MINUTE)) !== null;
         } catch (err) {
           if (err instanceof Stopped) throw err;
           ctx.log(`job ${job.id}: could not stop a task that took too long`);
         }
-        throw new JobFailure(spec.failure, 'Proxmox did not finish in time.');
+        const Failure = ended ? JobFailure : TaskStillRunning;
+        throw new Failure(spec.failure, 'Proxmox did not finish in time.');
       }
       clear();
       // A task can fail although the result is there.
-      if (result.ok || (spec.done !== undefined && (await isDone(await guard(ctx, job, ctx.now()))))) return finished();
+      // A VM that is still locked after a failure was left half way, whatever its lists show.
+      const there = async () => {
+        const vm = await guard(ctx, job, ctx.now());
+        return !vm.lock && (await isDone(vm));
+      };
+      if (result.ok || (spec.done !== undefined && (await there()))) return finished();
       throw new JobFailure(spec.failure, result.exit);
     }
 
@@ -136,8 +151,9 @@ export async function runTask(ctx: JobCtx, job: JobRow, spec: TaskSpec): Promise
         notSent();
         await sleep(ctx, ctx.config.timing.reconcileWaitMs);
       } else {
-        // A refusal by the send's own checks: nothing left the console.
-        if (err instanceof JobFailure) notSent();
+        // A refusal by the send's own checks: nothing left the console,
+        // or one by Proxmox: no task was started.
+        if (err instanceof JobFailure || err instanceof PveError) notSent();
         throw err;
       }
     }

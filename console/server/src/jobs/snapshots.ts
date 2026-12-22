@@ -4,7 +4,8 @@ import { deleteSnapshotRow, findSnapshot, setSnapshotState, type SnapshotRow } f
 import { normalise, syncFromConfig } from './config.js';
 import { finish } from './outcome.js';
 import { guard, realStatus } from './power.js';
-import { runTask, type TaskSpec } from './run-task.js';
+import { getVm, type VmRow } from '../db/vms.js';
+import { runTask, TaskStillRunning, type TaskSpec } from './run-task.js';
 import {
   describeError, JobFailure, MINUTE, retry, save, Stopped, Superseded, type JobCtx,
 } from './wait-task.js';
@@ -20,7 +21,7 @@ async function isListed(ctx: JobCtx, job: JobRow, name: string): Promise<boolean
   try {
     const deadline = ctx.now() + MINUTE;
     const vm = await guard(ctx, job, deadline);
-    return (await retry(ctx, deadline, () => ctx.client.listSnapshots(vm))).includes(name);
+    return (await retry(ctx, deadline, () => ctx.client.listSnapshots(vm))).some((s) => s.name === name);
   } catch (err) {
     if (err instanceof Stopped || err instanceof Superseded || ctx.signal.aborted) throw err;
     return null;
@@ -29,31 +30,36 @@ async function isListed(ctx: JobCtx, job: JobRow, name: string): Promise<boolean
 
 export async function advanceSnapshot(ctx: JobCtx, job: JobRow): Promise<void> {
   const taking = job.kind === 'snapshot_create';
-  const before = job.kind;
+  // What to show if Proxmox cannot be asked at the end.
+  const before = (getVm(ctx.db, job.vm_id) as VmRow).state as 'running' | 'stopped';
   let row: SnapshotRow | undefined;
   try {
     row = snapshotOf(ctx, job);
     const name = row.pve_name;
-    const listed = async (vm: Parameters<TaskSpec['send']>[0]) => (await ctx.client.listSnapshots(vm)).includes(name);
+    /** Taking is done once the snapshot is complete; removing only once the name is gone. */
+    const done = async (vm: Parameters<TaskSpec['send']>[0]) => {
+      const found = (await ctx.client.listSnapshots(vm)).find((s) => s.name === name);
+      return taking ? found?.complete === true : found === undefined;
+    };
     await runTask(ctx, job, {
       failure: 'SNAPSHOT_FAILED',
       // Removing a snapshot can take long on slow storage.
       minutes: ctx.config.cloneTimeoutMs / MINUTE,
       repeatable: true,
-      done: async (vm) => (await listed(vm)) === taking,
+      done,
       send: (vm) => (taking ? ctx.client.createSnapshot(vm, name) : ctx.client.deleteSnapshot(vm, name)),
     });
   } catch (err) {
     if (err instanceof Stopped || err instanceof Superseded || ctx.signal.aborted) throw err;
     const error = describeError(ctx, err, 'SNAPSHOT_FAILED');
     // A snapshot that was certainly not made frees its place. In any doubt the row stays and counts.
-    const gone = row !== undefined && (await isListed(ctx, job, row.pve_name)) === false;
+    const gone = row !== undefined && !(err instanceof TaskStillRunning) && (await isListed(ctx, job, row.pve_name)) === false;
     const id = row?.id;
     finish(ctx, job, {
-      ...(await realStatus(ctx, job, 'stopped')), vmError: error, jobError: error,
+      ...(await realStatus(ctx, job, before)), vmError: error, jobError: error,
       also: (db) => {
         if (id === undefined) return;
-        if (gone && before === 'snapshot_create') deleteSnapshotRow(db, id);
+        if (gone && taking) deleteSnapshotRow(db, id);
         else setSnapshotState(db, id, 'unknown');
       },
     });
@@ -61,7 +67,7 @@ export async function advanceSnapshot(ctx: JobCtx, job: JobRow): Promise<void> {
   }
   const { id } = row;
   finish(ctx, job, {
-    ...(await realStatus(ctx, job, 'stopped')),
+    ...(await realStatus(ctx, job, before)),
     also: (db) => (taking ? setSnapshotState(db, id, 'ready') : deleteSnapshotRow(db, id)),
   });
 }
@@ -77,6 +83,7 @@ export async function advanceRollback(ctx: JobCtx, job: JobRow): Promise<void> {
         minutes: ctx.config.cloneTimeoutMs / MINUTE,
         repeatable: true,
         taskType: 'qmrollback',
+        noTimeLimit: true,
         send: (vm) => {
           // Proxmox would stop a running VM to do this. Nobody asked for that.
           if (vm.status !== 'stopped') throw new JobFailure('ROLLBACK_FAILED', 'The VM is running.');

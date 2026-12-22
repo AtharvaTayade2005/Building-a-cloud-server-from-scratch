@@ -15,7 +15,8 @@ export interface SimVm {
   paused?: boolean;
   /** Settings changed while running that apply at the next start or restart. */
   pending?: Record<string, string | number>;
-  snapshots?: { name: string; config: Record<string, string | number>; time: number }[];
+  /** `snapstate` "prepare": the entry is written, but its volumes were never all made. */
+  snapshots?: { name: string; config: Record<string, string | number>; time: number; snapstate?: string }[];
   firewall?: SimFirewall;
   /** Disks whose removal is written down in the pending settings but not done. */
   pendingDelete?: string[];

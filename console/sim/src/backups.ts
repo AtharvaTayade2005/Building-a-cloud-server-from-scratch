@@ -12,6 +12,8 @@ export interface StorageCall extends Omit<VmCall, 'vm' | 'sub'> {
   breaks: (vmid: number) => boolean;
   /** How long the next vzdump waits for the node's lock before it touches the VM. */
   queuedMs: (vmid: number) => number;
+  /** Whether marking the next archive as protected fails. */
+  unprotected: (vmid: number) => boolean;
 }
 
 const MAX_PROTECTED = 5;
@@ -40,15 +42,22 @@ function vzdump(c: StorageCall, node: string): string {
   }
   const stamp = new Date().toISOString().replace(/\D/g, '');
   const volid = `${storage}:backup/vzdump-qemu-${vmid}-${stamp}${state.backups.length}.vma.zst`;
+  // vzdump writes the archive and its note first, and marks it as protected afterwards.
+  const protectFails = c.unprotected(vmid);
   const save = () => {
     const config = { ...vm.config };
     delete config['lock'];
     state.backups.push({
-      volid, storage, vmid, notes: params.get('notes-template') ?? '', size: 3 * 1024 ** 3, protected: isProtected, config,
+      volid, storage, vmid, notes: params.get('notes-template') ?? '', size: 3 * 1024 ** 3, protected: isProtected && !protectFails, config,
       ...(vm.firewall ? { firewall: structuredClone(vm.firewall) } : {}),
     });
   };
   const waitMs = c.queuedMs(vmid);
+  if (protectFails) {
+    return c.startTask(node, 'vzdump', String(vmid), {
+      durationMs: c.otherMs, fail: 'unable to set protected flag', onFail: save,
+    });
+  }
   if (waitMs === 0) return lockedTask({ ...c, vm, sub: '' }, 'vzdump', 'backup', save);
   // Waiting for the node-wide lock: the task runs, but the VM has no lock and there is no archive yet.
   const lock = setTimeout(() => (vm.lock ??= 'backup'), waitMs);

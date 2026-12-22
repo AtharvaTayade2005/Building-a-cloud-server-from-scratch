@@ -2,6 +2,7 @@
 // owner's limits.
 import { describe, expect, it } from 'vitest';
 import type { Snapshot } from '../src/api-types.js';
+import { PveUnreachable } from '../src/proxmox/client.js';
 import { ended, run, sent, waitFor, withVm, type Client, type Stack } from './helpers.js';
 
 const list = async (c: Client, id: string) => (await c.get<{ items: Snapshot[] }>(`/api/vms/${id}/snapshots`)).body.items;
@@ -133,6 +134,47 @@ describe('snapshots', () => {
     expect((await take(stack, bob, id)).job?.error?.code).toBe('SNAPSHOT_FAILED');
     expect(await list(bob, id)).toEqual([]);
     expect(await usage()).toMatchObject({ snapshots: 0 });
+  });
+
+  it('R6 a rollback is never stopped for taking long', async () => {
+    const { stack, bob, id, stop } = await withVm({ sim: { otherMs: 400 } });
+    await take(stack, bob, id);
+    await stop();
+    stack.app.ctx.config.cloneTimeoutMs = 100;
+    expect(await rollback(stack, bob, id, await item(bob, id))).toMatchObject({ state: 'stopped', job: null });
+    expect(stack.mutations().some((r) => r.method === 'DELETE' && r.path.includes('/tasks/'))).toBe(false);
+  });
+
+  it('R10 a half-made snapshot is not ready and cannot be rolled back to', async () => {
+    const { stack, bob, id, usage } = await withVm();
+    stack.sim.control.inject({ kind: 'snapshot_half' });
+    expect((await take(stack, bob, id)).job?.error?.code).toBe('SNAPSHOT_FAILED');
+    expect((await list(bob, id))[0]!.state).toBe('unknown');
+    expect(await usage()).toMatchObject({ snapshots: 1 });
+  });
+
+  it('R10 a failed removal that leaves the VM locked is not called done', async () => {
+    const { stack, bob, id } = await withVm();
+    await take(stack, bob, id);
+    stack.sim.control.inject({ kind: 'snapshot_delete_half' });
+    const vm = await run(stack, bob, id, `snapshots/${await item(bob, id)}`, {}, 'DELETE');
+    expect(vm.job?.error?.code).toBe('SNAPSHOT_FAILED');
+  });
+
+  it('R12 a running VM is not shown as stopped when Proxmox stops answering at the end', async () => {
+    const { stack, bob, id } = await withVm();
+    const client = stack.app.ctx.client;
+    const [taskStatus, getStatus] = [client.taskStatus.bind(client), client.getStatus.bind(client)];
+    let gone = false;
+    client.taskStatus = async (upid) => {
+      const status = await taskStatus(upid);
+      gone ||= !status.running;
+      return status;
+    };
+    client.getStatus = async (node, vmid) => (gone ? Promise.reject(new PveUnreachable('gone', false)) : getStatus(node, vmid));
+    await bob.post(`/api/vms/${id}/snapshots`, { label: 'x' });
+    await waitFor(() => ['succeeded', 'failed'].includes(stack.step(id)!.status));
+    expect((stack.db.prepare('SELECT state FROM vms WHERE public_id = ?').get(id) as { state: string }).state).toBe('running');
   });
 
   it('a removal that failed can be tried again', async () => {

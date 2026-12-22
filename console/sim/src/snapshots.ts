@@ -17,6 +17,8 @@ export interface VmCall {
   startTask: (node: string, type: string, id: string, plan: TaskPlan) => string;
   otherMs: number;
   vmChanged: (vm: SimVm) => void;
+  /** Whether an injected fault applies to this VM. */
+  faulty?: (kind: 'snapshot_half' | 'snapshot_delete_half') => boolean;
 }
 
 /** Work that holds the VM's lock while it runs. A lock someone else holds is noticed by the task itself. */
@@ -40,6 +42,10 @@ export function lockedTask(c: VmCall, type: string, lock: string, apply: () => v
     },
   });
 }
+
+/** A task that fails after doing part of its work. */
+const failing = (c: VmCall, type: string, leaveBehind: () => void) =>
+  c.startTask(c.vm.node, type, String(c.vm.vmid), { durationMs: c.otherMs, fail: `${type} failed: rbd error`, onFail: leaveBehind });
 
 function rollback(vm: SimVm, saved: Record<string, string | number>): void {
   const now = vm.config;
@@ -70,23 +76,40 @@ export function snapshotRoute(c: VmCall): unknown {
   };
 
   if (!name && method === 'GET') {
-    return [...list.map((s) => ({ name: s.name, snaptime: s.time })), { name: 'current', description: 'You are here!' }];
+    return [...list.map((s) => ({ name: s.name, snaptime: s.time, ...(s.snapstate ? { snapstate: s.snapstate } : {}) })), { name: 'current', description: 'You are here!' }];
   }
   if (!name && method === 'POST') {
     c.requirePriv(path, 'VM.Snapshot');
     const wanted = params.get('snapname') ?? '';
     if (!/^[A-Za-z][A-Za-z0-9_-]{1,39}$/.test(wanted)) throw badParam('snapname', 'invalid format');
     if (list.some((s) => s.name === wanted)) throw new ApiError(500, `snapshot name '${wanted}' already used`);
-    return lockedTask(c, 'qmsnapshot', 'snapshot', () => {
+    const add = (extra: { snapstate?: string }) => {
       const config = { ...vm.config };
       delete config['lock'];
-      (vm.snapshots ??= []).push({ name: wanted, config, time: Math.floor(Date.now() / 1000) });
-    });
+      (vm.snapshots ??= []).push({ name: wanted, config, time: Math.floor(Date.now() / 1000), ...extra });
+    };
+    // Proxmox writes the entry first and makes the volumes afterwards. If that fails and so does the clean-up,
+    // the half-made entry stays, and the lock with it.
+    if (c.faulty?.('snapshot_half')) {
+      return failing(c, 'qmsnapshot', () => {
+        add({ snapstate: 'prepare' });
+        vm.lock = 'snapshot';
+      });
+    }
+    return lockedTask(c, 'qmsnapshot', 'snapshot', () => add({}));
   }
   if (name && !roll && method === 'DELETE') {
     c.requirePriv(path, 'VM.Snapshot');
     find();
-    return lockedTask(c, 'qmdelsnapshot', 'snapshot-delete', () => (vm.snapshots = (vm.snapshots ?? []).filter((s) => s.name !== name)));
+    const remove = () => void (vm.snapshots = (vm.snapshots ?? []).filter((s) => s.name !== name));
+    // The entry goes, but the task fails before it lets go of the VM.
+    if (c.faulty?.('snapshot_delete_half')) {
+      return failing(c, 'qmdelsnapshot', () => {
+        remove();
+        vm.lock = 'snapshot-delete';
+      });
+    }
+    return lockedTask(c, 'qmdelsnapshot', 'snapshot-delete', remove);
   }
   if (name && roll && method === 'POST') {
     if (!hasPriv(c.state, path, 'VM.Snapshot.Rollback')) c.requirePriv(path, 'VM.Snapshot');
