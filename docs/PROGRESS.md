@@ -572,3 +572,17 @@ settings and history.
 VM 101 still has the original account.
 To do before templating: make sure no old password hash remains in `/etc/shadow` or its backup `/etc/shadow-`
 (root's included), and clear the shell history and logs.
+
+### Step 4.3h: Create the `student` user in VM 9000. 22 Dec 2026. **Passed**
+
+Commands (VM 9000's console): `useradd -m -G wheel student`, `passwd student`, `chage -d 0 student`.
+The author chose to give students admin rights (`sudo`) in their own VM, because root will be locked. Separation
+between student VMs must therefore be enforced by Proxmox, not by settings inside the VMs.
+
+| Check | Result |
+|-------|--------|
+| `id student` | uid 1000, groups `student` and `wheel` |
+| `chage -l student` | `password must be changed` |
+
+- The starting password was set by the author (not recorded here). `passwd` warned that it is weak.
+- Login, the forced change and `sudo` are still to be tested, on a copy.
