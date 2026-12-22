@@ -1,7 +1,7 @@
 # Project notes
 
 ## Problem statement
-(GUESSED from the docs and code; the author has not confirmed it yet)
+(Confirmed by the author, 2026-12-22)
 A lab has powerful servers, but only an administrator can safely make virtual machines on them. Students and
 staff must ask and wait, or be given a Proxmox login that can harm other people's machines. This project turns
 three lab servers into a small private cloud where people make and manage their own VMs in the browser, within limits.
