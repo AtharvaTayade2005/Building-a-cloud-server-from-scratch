@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { addressKey } from '../src/security/http-guards.js';
 import { checkNewPassword, hashPassword, setScryptCost, verifyPassword } from '../src/security/passwords.js';
@@ -41,7 +41,7 @@ describe('secretbox', () => {
 
 describe('redact', () => {
   it('removes token, PVEVNC ticket and password', () => {
-    const token = '11111111-2222-3333-4444-555555555555'.replace(/1/g, 'a');
+    const token = randomUUID();
     const text = `PVEAPIToken=console@pve!web=${token} ticket=ab12cd34:PVEVNC:6789::c2lnbmF0dXJl== cipassword=hunter2hunter2 and ${token}`;
     const out = redact(text, [token]);
     for (const secret of [token, 'ab12cd34', 'c2lnbmF0dXJl', 'hunter2']) expect(out).not.toContain(secret);

@@ -1,0 +1,12 @@
+# Keep the build small and keep secrets and local data out of the image.
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+**/test
+e2e
+**/.env
+**/.env.*
+**/*.db
+**/*.db-*
+secrets
+sim-token

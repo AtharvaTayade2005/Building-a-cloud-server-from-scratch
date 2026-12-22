@@ -1,0 +1,74 @@
+# Demo on this computer: the console plus the Proxmox simulator. No real cluster, no real secrets.
+#   docker compose -f compose.demo.yaml up --build     then open http://127.0.0.1:8080
+#   docker compose -f compose.demo.yaml logs init      shows the first admin password
+#   docker compose -f compose.demo.yaml down -v        removes it all
+name: cloud-console-demo
+
+x-locked-down: &locked-down
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  # Makes new random secrets the first time.
+  init:
+    image: ${NODE_IMAGE:-node:22-bookworm-slim}
+    network_mode: none
+    volumes: [secrets:/secrets]
+    command:
+      - node
+      - -e
+      - |
+        const fs = require('node:fs'), crypto = require('node:crypto');
+        const make = (name, value) => fs.existsSync('/secrets/' + name) || fs.writeFileSync('/secrets/' + name, value);
+        make('app_secret', crypto.randomBytes(32).toString('base64'));
+        make('admin_password', crypto.randomBytes(12).toString('base64url'));
+        console.log('Demo log-in: admin / ' + fs.readFileSync('/secrets/admin_password', 'utf8') + '  (until you change it)');
+        fs.chownSync('/secrets', 10001, 10001);
+        for (const f of fs.readdirSync('/secrets')) { fs.chmodSync('/secrets/' + f, 0o600); fs.chownSync('/secrets/' + f, 10001, 10001); }
+
+  sim:
+    <<: *locked-down
+    build:
+      context: .
+      target: sim
+      args: { NODE_IMAGE: "${NODE_IMAGE:-node:22-bookworm-slim}" }
+    image: cloud-console-sim:1.0.0
+    depends_on:
+      init: { condition: service_completed_successfully }
+    volumes: [secrets:/secrets]
+    command: [node, sim/dist/cli.js, --port, "8006", --control-port, "8007", --token-file, /secrets/pve_token_secret, --clone-ms, "10000"]
+    # The console shares this network namespace, so it reaches the simulator on loopback. Published here for that reason.
+    ports: ["127.0.0.1:8080:8443"]
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:8007/requests').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 2s
+      retries: 15
+
+  console:
+    <<: *locked-down
+    build:
+      context: .
+      args: { NODE_IMAGE: "${NODE_IMAGE:-node:22-bookworm-slim}" }
+    image: cloud-console:1.0.0
+    network_mode: "service:sim"
+    # The simulator writes a new token when it starts; wait until it is up before reading it.
+    depends_on:
+      sim: { condition: service_healthy }
+    volumes:
+      - secrets:/secrets:ro
+      - data:/data
+    environment:
+      PUBLIC_URL: http://127.0.0.1:8080
+      APP_SECRET_FILE: /secrets/app_secret
+      BOOTSTRAP_ADMIN_PASSWORD_FILE: /secrets/admin_password
+      PVE_API_URL: http://127.0.0.1:8006
+      PVE_TOKEN_ID: console@pve!sim
+      PVE_TOKEN_SECRET_FILE: /secrets/pve_token_secret
+      PVE_POOL: console
+      PVE_TEMPLATE_POOL: templates
+
+volumes:
+  secrets:
+  data:
