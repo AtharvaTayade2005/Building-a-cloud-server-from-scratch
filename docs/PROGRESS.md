@@ -340,3 +340,30 @@ The author downloaded the ISO on the laptop and copied it to `cephfs` with `scp`
 | `certutil -hashfile ... SHA256` on the laptop | same SHA256 |
 | `ls -l` on pve1 | 10823598080 bytes |
 | `sha256sum` on pve1 | same SHA256 |
+
+### Step 4.2: Copy VM 101 to VM 9000. 22 Dec 2026. **Blocked: Ceph network runs at 100 Mbit/s**
+
+Before the copy: the first scheduled 02:00 backup ran (new 2.1 GB archive of VM 101 on `cephfs`).
+
+| Attempt | Result |
+|---------|--------|
+| 1, 11:06 | `can't lock file ... lock-101.conf`: VM 101 was still shutting down |
+| 2, 11:11 | `rbd create 'vm-9000-disk-0' error: 'storage-vmpool'-locked command timed out` |
+
+Neither attempt left anything behind (no VM 9000, only `vm-101-disk-0` in `vmpool`).
+VM 101 did not shut down in time and HA force-killed it at 11:07:37. Its disk has not been checked since.
+
+| Check | Result |
+|-------|--------|
+| `ceph -s`, `ceph health detail` | `HEALTH_OK`, 3 OSDs up/in, 97 PGs active+clean |
+| `rados bench -p vmpool 10 write -t 4` on pve3 | 6.6 MB/s, average latency 2.4 s, max 3.8 s; test objects removed |
+| `network` lines in `ceph.conf` | public and cluster network are both on nic1 |
+| `ethtool nic1` on pve1, pve3, pve4 | **100Mb/s** on all three, although each port supports and advertises 1000baseT |
+| nic0 speed on pve3 | 1000 Mbit/s |
+| nic1 counters on pve3 | 0 errors, 594 dropped of about 48.7 million sent |
+| Node uptimes | pve1 about 23 h, pve3 about 4 days, pve4 about 5.9 days |
+
+- The 100 Mbit/s links explain the slow writes: the primary OSD sends two replica copies over a link that
+  carries at most about 12 MB/s. All three nodes being the same points to the switch (not confirmed).
+  Whether this also caused the `rbd create` timeout is not proven.
+- Open: what nic1 plugs into, and why pve1 restarted on 21 Dec.
