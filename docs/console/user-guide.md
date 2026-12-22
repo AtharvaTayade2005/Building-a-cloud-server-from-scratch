@@ -60,7 +60,7 @@ firewall is off, your rules are saved but block nothing yet.
 | Going back | **Roll back** (VM shut down) | **Restore** (VM shut down, no snapshots) |
 
 Going back throws away everything written since. Both ask you to type the VM's name. The VM keeps its current size and
-settings, and stays off until you start it. Backups are only there if your administrator switched them on.
+settings, and stays off until you start it. If they could not be put back completely, **Start at boot** is left off; the page shows it. Backups are only there if your administrator switched them on.
 
 ## SSH keys
 

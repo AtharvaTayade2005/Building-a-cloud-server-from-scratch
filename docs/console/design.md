@@ -162,14 +162,16 @@ the guard, then Proxmox.
 - **Disks:** only `scsi` disks other than the boot disk can be removed, and only the file the console saw when the request
   was made. Disks only grow. Not while snapshots exist.
 - **Snapshots** save the disks, not memory. A **rollback** needs a stopped VM and never starts it. Proxmox puts old settings back with
-  the disks, so the console then writes the current processors, memory, start-at-boot and security group again, and checks
-  the network card. Space for larger old disks is checked against the limit first.
+  the disks, so the console then writes the current processors, memory, security group and start-at-boot again, and checks
+  the network card. Start-at-boot is off until all of that has worked, because Proxmox starts such a VM without any check;
+  switching it on runs the same checks as Start. Space for larger old disks is checked against the limit first.
 - **Security group:** the console owns the VM's whole firewall. It keeps the MAC filter on; "off" means all incoming
   connections are allowed. Sources are IPv4 addresses or blocks only, never names of Proxmox address sets.
 - **Backups** are recognised only by a random ID in their notes, because VM numbers are reused. They are marked
   "protected" so a pruning job keeps them. **Restore** overwrites a stopped VM of the same owner and then applies the current
   settings. A restore that began and failed leaves the VM marked "Needs an admin", and it cannot be started. Restores and
-  rollbacks have no time limit. **Deleting a VM** removes its
+  rollbacks have no time limit. One whose server stays off for 30 minutes is given up and its VM left for an admin, so the
+  others waiting for their turn go on. **Deleting a VM** removes its
   backups first, because the right to remove them disappears with the VM. If the VM is already gone, the files are listed
   in the activity log for an admin. An admin can also delete a VM and leave its backups, when they cannot be removed.
 - Every snapshot and backup is looked up by its ID **and** its VM, so one user cannot name another's.

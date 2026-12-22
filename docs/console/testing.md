@@ -40,7 +40,7 @@ npm run check:bundle    # no token names or outside links in the browser files
 | Saved keys are private to their owner | `keys` |
 | Disks and snapshots respect limits; a rollback never leaves a VM on another network or above its owner's limits | `disks`, `snapshots`, `quota` |
 | A security group ends as exactly the saved list, also after lost replies and restarts, and is applied before a start or reboot | `firewall` |
-| Backups are found by the console's ID; only its own are removed; a restore that began and failed keeps the VM from starting; a restore is never stopped by a time limit; VM 101's backup is never touched | `backups`, `ownership` |
+| Backups are found by the console's ID; only its own are removed; a restore that began and failed keeps the VM from starting; a restore is never stopped by a time limit, and is given up only when its server stays off; VM 101's backup is never touched | `backups`, `ownership` |
 | The Cluster page shows what the token may read and never an address; with version 1 rights the old features still work | `cluster` |
 
 The pretend Proxmox has its own tests in `console/sim/test`.
@@ -78,12 +78,14 @@ Do these with **one test VM**, before any user gets an account. Write the result
 | 22 | Make a backup, look at it in the storage, restore it, delete it | Marked protected; restore keeps the size; delete removes the file | That this token may create, unprotect and delete a protected backup; what `notes` comes back as |
 | 23 | Let the nightly backup job run once | The console's backups are still there | Whether its pruning leaves protected backups alone |
 | 24 | With `Sys.Audit`, open the Cluster page | Nodes, storage, Ceph health | That `Sys.Audit` on `/` without propagation is enough for Ceph and the firewall switch |
-
 | 25 | Press Reboot and watch the page until it says Running | It never stays on "Stopped" | That Proxmox's reboot task ends with the guest off and starts it afterwards was read from source |
 | 26 | Back up a VM while the nightly job runs, then look at the node's task list | One `vzdump` task, not several | How long a waiting task looks, and that the token can list its own tasks without `Sys.Audit` |
 | 27 | Remove a large disk and time it | The limit is released only once `rbd ls vmpool` no longer shows it | How Proxmox shows a removal that is still running |
 | 28 | Save a security group with a rule from a block such as 192.168.0.0/16, look at the card's line with `qm config` | `firewall=1` somewhere in `net0`, and the page shows no warning | The order in which Proxmox prints the line, and how it reports the firewall options |
 | 29 | A few hours after launching, open Monitoring on a VM with a reused number | Nothing from before the VM was made | Whether Proxmox's graph times mark the start or the end of each step |
+| 30 | Turn start at boot on, take a snapshot, roll back, then look at the VM's options | "Start at boot: Yes" again | That the options are changed at once, without a restart of the VM |
+
+Do not switch a server off to see a restore or rollback given up. How Proxmox lists a dead or removed server, and what it answers about a task there, is tried against the simulator only.
 
 Do not test what a failed restore leaves behind on purpose; if one ever fails, write down what Proxmox shows.
 
