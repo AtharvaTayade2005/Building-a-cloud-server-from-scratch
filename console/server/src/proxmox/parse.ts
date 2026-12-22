@@ -50,6 +50,12 @@ export function findDisks(c: VmConfig): Disk[] {
 /** Disks that hold data, as opposed to CD drives and the cloud-init drive. */
 export const dataDisks = (c: VmConfig) => findDisks(c).filter((d) => !d.isCdrom && !d.isCloudInit);
 
+/** Data disks that are plugged in (not the ones left over as "unused"). */
+export const attachedDisks = (c: VmConfig) => dataDisks(c).filter((d) => /^(scsi|virtio|sata|ide)\d+$/.test(d.name));
+
+/** The volume a disk line points to, for example "vmpool:vm-5000-disk-1". */
+export const volumeOf = (value: string | number | undefined): string => String(value ?? '').split(',')[0] ?? '';
+
 /** The disks named in the boot order, for example "order=scsi0;net0". */
 export function bootDisks(c: VmConfig): string[] {
   const order = /(?:^|,)order=([^,]*)/.exec(String(c['boot'] ?? ''))?.[1] ?? '';

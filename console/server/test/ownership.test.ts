@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Stack, type Client } from './helpers.js';
+import { run, Stack, type Client } from './helpers.js';
 
 const attempts = (client: Client, id: string) => [
   client.get(`/api/vms/${id}`),
@@ -12,7 +12,13 @@ const attempts = (client: Client, id: string) => [
   client.post(`/api/vms/${id}/size`, { size: 'medium' }),
   client.post(`/api/vms/${id}/start-at-boot`, { enabled: true }),
   client.patch(`/api/vms/${id}`, { notes: 'mine now' }),
-  ...['live', 'metrics', 'tasks'].map((path) => client.get(`/api/vms/${id}/${path}`)),
+  ...['live', 'metrics', 'tasks', 'snapshots'].map((path) => client.get(`/api/vms/${id}/${path}`)),
+  client.post(`/api/vms/${id}/disks`, { sizeGb: 1 }),
+  client.post(`/api/vms/${id}/disks/scsi1/grow`, { sizeGb: 100 }),
+  client.delete(`/api/vms/${id}/disks/scsi1`),
+  client.post(`/api/vms/${id}/snapshots`, { label: 'x' }),
+  client.delete(`/api/vms/${id}/snapshots/AAAAAAAAAAAA`),
+  client.post(`/api/vms/${id}/snapshots/AAAAAAAAAAAA/rollback`, { confirmName: 'mine' }),
 ];
 
 describe('ownership', () => {
@@ -37,6 +43,27 @@ describe('ownership', () => {
     expect(JSON.stringify((await bob.get('/api/activity')).body)).not.toContain(mine.id);
     expect(stack.mutations()).toHaveLength(before);
     expect(await alice.vm(mine.id)).toMatchObject({ state: 'running', notes: '', size: 'small' });
+  });
+
+  it("IS2 another VM's snapshot cannot be named through your own VM", async () => {
+    const stack = await Stack.start();
+    const admin = await stack.admin();
+    const alice = await stack.user(admin, 'alice');
+    const bob = await stack.user(admin, 'bob');
+    const hers = await alice.running('mine');
+    await run(stack, alice, hers.id, 'snapshots', { label: 'secret' });
+    const snap = (await alice.get(`/api/vms/${hers.id}/snapshots`)).body.items[0].id;
+    const his = await bob.running('mine');
+    await run(stack, bob, his.id, 'stop', { mode: 'force' });
+    const before = stack.mutations().length;
+    for (const res of [
+      await bob.delete(`/api/vms/${his.id}/snapshots/${snap}`),
+      await bob.post(`/api/vms/${his.id}/snapshots/${snap}/rollback`, { confirmName: 'mine' }),
+    ]) {
+      expect([res.status, res.body.error.code]).toEqual([404, 'SNAPSHOT_NOT_FOUND']);
+    }
+    expect(stack.mutations()).toHaveLength(before);
+    expect((await alice.get(`/api/vms/${hers.id}/snapshots`)).body.items).toHaveLength(1);
   });
 
   it('an admin may view, stop, start and delete, but not open the screen', async () => {

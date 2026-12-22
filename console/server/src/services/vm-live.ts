@@ -8,7 +8,7 @@ import { bootDisks, findDisks } from '../proxmox/parse.js';
 
 const MAX_TASKS = 50;
 
-async function managed(ctx: Context, vm: VmRow): Promise<ManagedVm> {
+export async function managed(ctx: Context, vm: VmRow): Promise<ManagedVm> {
   try {
     return await assertManaged(ctx, vm.id);
   } catch (err) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ORIGIN, Stack, type Client } from './helpers.js';
+import { ORIGIN, run, Stack, type Client } from './helpers.js';
 
 async function setup() {
   const stack = await Stack.start();
@@ -7,6 +7,8 @@ async function setup() {
   const vm = await admin.running('web');
   const other = await stack.user(admin, 'bob');
   const id = vm.id;
+  await run(stack, admin, id, 'snapshots', { label: 'before' });
+  const snapshotId = (await admin.get(`/api/vms/${id}/snapshots`)).body.items[0].id as string;
   /** For every state-changing route: an address and a body that would be accepted. */
   const table: Record<string, { path: string; body: Record<string, unknown> }> = {
     'POST /api/login': { path: '/api/login', body: { username: 'admin', password: admin.password } },
@@ -24,6 +26,12 @@ async function setup() {
     'POST /api/vms/:id/size': { path: `/api/vms/${id}/size`, body: { size: 'medium' } },
     'POST /api/vms/:id/start-at-boot': { path: `/api/vms/${id}/start-at-boot`, body: { enabled: true } },
     'PATCH /api/vms/:id': { path: `/api/vms/${id}`, body: { notes: 'a note' } },
+    'POST /api/vms/:id/disks': { path: `/api/vms/${id}/disks`, body: { sizeGb: 1 } },
+    'POST /api/vms/:id/disks/:disk/grow': { path: `/api/vms/${id}/disks/scsi1/grow`, body: { sizeGb: 100 } },
+    'DELETE /api/vms/:id/disks/:disk': { path: `/api/vms/${id}/disks/scsi1`, body: {} },
+    'POST /api/vms/:id/snapshots': { path: `/api/vms/${id}/snapshots`, body: { label: 'x' } },
+    'DELETE /api/vms/:id/snapshots/:item': { path: `/api/vms/${id}/snapshots/${snapshotId}`, body: {} },
+    'POST /api/vms/:id/snapshots/:item/rollback': { path: `/api/vms/${id}/snapshots/${snapshotId}/rollback`, body: { confirmName: 'web' } },
     'POST /api/ssh-keys': { path: '/api/ssh-keys', body: { name: 'laptop', publicKey: 'ssh-ed25519 AAAA' } },
     'DELETE /api/ssh-keys/:id': { path: '/api/ssh-keys/1', body: {} },
     'POST /api/admin/users': { path: '/api/admin/users', body: { username: 'carol', role: 'user' } },

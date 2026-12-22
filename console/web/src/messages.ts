@@ -54,6 +54,14 @@ export const NEXT_STEP: Record<string, string> = {
   POWER_FAILED: 'Try again; if it repeats, tell an admin.',
   KEY_NOT_FOUND: 'Reload the page to see your current keys.',
   TOO_MANY_KEYS: "Delete one you don't use.",
+  HAS_SNAPSHOTS: 'Delete its snapshots first.',
+  DISK_NOT_FOUND: 'Reload the page to see the current disks.',
+  BOOT_DISK: 'Delete the VM instead.',
+  TOO_MANY_DISKS: 'Grow one of its disks instead.',
+  SNAPSHOT_NOT_FOUND: 'Reload the page.',
+  DISK_FAILED: 'Try again; if it repeats, tell an admin.',
+  SNAPSHOT_FAILED: 'Try again; if it repeats, tell an admin.',
+  ROLLBACK_FAILED: 'Try again before starting the VM; if it repeats, tell an admin.',
   NOT_FOUND_IN_PROXMOX: 'It may have been removed directly in Proxmox. Ask an admin.',
 };
 
@@ -87,4 +95,6 @@ export const JOB_LABEL: Record<JobKind, string> = {
   create: 'Creating', start: 'Starting', stop: 'Stopping', delete: 'Deleting',
   reboot: 'Rebooting', reset: 'Resetting', pause: 'Pausing', resume: 'Resuming',
   change_size: 'Changing size', start_at_boot: 'Changing start at boot',
+  disk_add: 'Adding a disk', disk_grow: 'Growing a disk', disk_remove: 'Removing a disk',
+  snapshot_create: 'Taking a snapshot', snapshot_delete: 'Deleting a snapshot', rollback: 'Rolling back',
 };

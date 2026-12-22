@@ -14,6 +14,14 @@ export interface JobOptions {
   size?: SizeId;
   /** start_at_boot */
   onboot?: boolean;
+  /** disk_add, disk_grow, disk_remove: the slot, for example "scsi1". */
+  disk?: string;
+  /** disk_add: the size; disk_grow: the new total. */
+  sizeGb?: number;
+  /** The volume being removed or restored from, as Proxmox names it. */
+  volid?: string;
+  /** The console's ID of the snapshot or backup. */
+  itemId?: string;
   /** How often runTask has sent the request. */
   sends?: number;
 }

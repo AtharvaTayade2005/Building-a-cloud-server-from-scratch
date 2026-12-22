@@ -15,6 +15,7 @@ export interface SimVm {
   paused?: boolean;
   /** Settings changed while running that apply at the next start or restart. */
   pending?: Record<string, string | number>;
+  snapshots?: { name: string; config: Record<string, string | number>; time: number }[];
   /** When it was last started, for the uptime. */
   startedAt?: number;
   /** What the guest agent answers. `addresses` replaces the normal ones and may hold anything. */

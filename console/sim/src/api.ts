@@ -7,7 +7,10 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { bridgePath, hasPriv, permissionsOf } from './acl.js';
 import type { Injections } from './control.js';
+import { ApiError, badParam } from './errors.js';
 import { agentInterfaces, isTimeframe, rrdData, usageOf } from './features.js';
+import { allocate, DISK_KEY, removeKey, replaceDisk } from './disks.js';
+import { snapshotRoute } from './snapshots.js';
 import { serveRfb } from './rfb.js';
 import { applyPending, BRIDGES, GIB, listedStatus, memoryBytes, POOL, setStatus, STORAGE, TEMPLATE_POOL, type SimState, type SimVm } from './state.js';
 import type { TaskPlan, TaskRunner } from './tasks.js';
@@ -38,11 +41,6 @@ export interface ApiDeps {
   statusLagMs: number;
 }
 
-class ApiError extends Error {
-  constructor(readonly status: number, message: string, readonly errors: Record<string, string> = {}) {
-    super(message);
-  }
-}
 /** Thrown to cut the connection without any reply, like a network failure. */
 class DropConnection extends Error {}
 
@@ -55,8 +53,6 @@ interface Call {
 const SECRET_PARAMS = new Set(['cipassword', 'vncticket', 'password']);
 const CLONE_PARAMS = new Set(['newid', 'name', 'description', 'pool', 'snapname', 'storage', 'format', 'full', 'target', 'bwlimit']);
 const SSH_KEY = /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-[a-z0-9-]+) [A-Za-z0-9+/]+={0,2}( .*)?$/;
-
-const badParam = (name: string, why: string) => new ApiError(400, 'Parameter verification failed.', { [name]: why });
 
 export function createApi(deps: ApiDeps) {
   const { injections, tasks, state: state_ } = deps;
@@ -180,9 +176,24 @@ export function createApi(deps: ApiDeps) {
     const perm = (priv: string) => requirePriv(`/vms/${vm.vmid}`, priv);
     const updates: Record<string, string | number> = {};
     const digest = p.get('digest');
+    const force = p.get('force') === '1';
+    const removed = p.get('delete')?.split(',') ?? [];
+    const added: [string, number][] = [];
     for (const [key, value] of p) {
-      if (key === 'digest') continue;
-      if (key === 'cores' || key === 'sockets' || key === 'memory') {
+      if (key === 'digest' || key === 'force') continue;
+      if (key === 'delete') {
+        for (const k of removed) {
+          if (!DISK_KEY.test(k)) throw badParam('delete', `only disks can be deleted here, not '${k}'`);
+          perm('VM.Config.Disk');
+          if (force || k.startsWith('unused')) requirePriv(`/storage/${STORAGE}`, 'Datastore.AllocateSpace');
+        }
+      } else if (/^scsi\d+$/.test(key)) {
+        perm('VM.Config.Disk');
+        const wanted = /^([A-Za-z0-9_.-]+):(\d+)$/.exec(value);
+        if (!wanted || !state.storages.has(wanted[1] as string)) throw badParam(key, 'invalid disk specification');
+        requirePriv(`/storage/${wanted[1]}`, 'Datastore.AllocateSpace');
+        added.push([key, Number(wanted[2])]);
+      } else if (key === 'cores' || key === 'sockets' || key === 'memory') {
         perm(key === 'memory' ? 'VM.Config.Memory' : 'VM.Config.CPU');
         const n = Number(value);
         if (!Number.isInteger(n) || n < 1) throw badParam(key, 'invalid number');
@@ -226,6 +237,8 @@ export function createApi(deps: ApiDeps) {
     notLocked(vm);
     if (injections.take('configure_fail', { vmid: vm.vmid })) throw new ApiError(500, 'unable to write VM config: cluster not ready - no quorum?');
     if (digest !== undefined && digest !== digestOf(vm)) throw new ApiError(500, 'detected modified configuration - file changed by other user? Try again.');
+    for (const key of removed) removeKey(vm, key, force);
+    for (const [key, sizeGb] of added) replaceDisk(vm, key, allocate(vm, STORAGE, sizeGb));
     for (const [key, value] of Object.entries(updates)) {
       // Hardware changes to a running VM wait for its next start.
       const waits = vm.status === 'running' && /^(cores|sockets|memory|net\d+)$/.test(key);
@@ -463,6 +476,8 @@ export function createApi(deps: ApiDeps) {
         if (vm.agent?.down) throw new ApiError(500, 'QEMU guest agent is not running');
         return agentInterfaces(vm);
       }
+      const snapshot = snapshotRoute({ state, vm, method, sub, params, requirePriv, startTask, otherMs: deps.otherMs, vmChanged });
+      if (snapshot !== undefined) return snapshot;
       if (method === 'PUT' && sub === '/config') return setConfig(vm, params);
       if (method === 'PUT' && sub === '/resize') return resize(vm, params);
       if (method === 'POST' && sub === '/clone') return clone(node, vm, params);

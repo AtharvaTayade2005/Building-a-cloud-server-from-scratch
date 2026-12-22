@@ -8,6 +8,7 @@ import { usePolling } from '../../usePolling.ts';
 const TASK_LABEL: Record<string, string> = {
   qmstart: 'Start', qmstop: 'Stop', qmshutdown: 'Shut down', qmreboot: 'Reboot', qmreset: 'Reset', qmpause: 'Pause', qmresume: 'Resume',
   qmconfig: 'Change settings', resize: 'Grow disk', qmdestroy: 'Delete', vncproxy: 'Open screen',
+  qmsnapshot: 'Take snapshot', qmdelsnapshot: 'Delete snapshot', qmrollback: 'Roll back',
 };
 const RESULT: Record<VmTask['result'], string> = { running: 'Running', ok: 'Done', failed: 'Failed' };
 

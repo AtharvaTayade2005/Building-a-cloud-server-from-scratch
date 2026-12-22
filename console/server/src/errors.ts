@@ -55,6 +55,14 @@ export const ERROR_MESSAGES = {
   POWER_FAILED: 'The VM did not do what was asked of it.',
   KEY_NOT_FOUND: 'This SSH key does not exist.',
   TOO_MANY_KEYS: 'You can save at most 10 SSH keys.',
+  HAS_SNAPSHOTS: 'This VM has snapshots, so its disks cannot be added, removed or restored.',
+  DISK_NOT_FOUND: 'This disk does not exist.',
+  BOOT_DISK: 'The system disk cannot be removed.',
+  TOO_MANY_DISKS: 'A VM can have at most 4 extra disks.',
+  SNAPSHOT_NOT_FOUND: 'This snapshot does not exist.',
+  DISK_FAILED: 'Changing the disk failed.',
+  SNAPSHOT_FAILED: 'The snapshot could not be taken or removed.',
+  ROLLBACK_FAILED: 'Rolling back to the snapshot failed.',
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_MESSAGES;
@@ -77,6 +85,10 @@ export const STEP_LABELS = {
   pause: 'Pausing the VM',
   resume: 'Resuming the VM',
   apply_config: 'Saving the settings',
+  disk: 'Changing the disk',
+  snapshot: 'Working on the snapshot',
+  rollback: 'Rolling back the disks',
+  normalise: "Putting the VM's settings back",
 } as const;
 
 export type JobStep = keyof typeof STEP_LABELS;

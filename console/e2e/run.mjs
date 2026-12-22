@@ -216,6 +216,55 @@ try {
   await shot(asha, '26-vm-monitoring-dark');
   await asha.emulateMedia({ colorScheme: 'light' });
   await asha.goto(vmUrl);
+  // Disks and snapshots. Each tab is also looked at on a phone.
+  const tab = (name) => asha.getByRole('navigation', { name: 'About this VM' }).getByRole('link', { name, exact: true }).click();
+  const act = async (button, confirm = button) => {
+    await asha.getByRole('button', { name: button, exact: true }).click();
+    await dialog.getByRole('button', { name: confirm, exact: true }).click();
+    await dialog.waitFor({ state: 'detached' });
+  };
+  const onPhone = async (path, ready, name) => {
+    await vmPhone.goto(`${vmUrl}/${path}`);
+    await ready(vmPhone).waitFor();
+    const size = await vmPhone.evaluate(() => document.documentElement.scrollWidth);
+    assert(size <= 360, `the ${path} tab is ${size}px wide and scrolls sideways`);
+    await shot(vmPhone, name);
+  };
+  await tab('Storage');
+  await act('Add disk');
+  await asha.getByRole('cell', { name: 'scsi1', exact: true }).waitFor();
+  await idle();
+  await shot(asha, '27-vm-storage');
+  await onPhone('storage', (p) => p.getByRole('cell', { name: 'scsi1', exact: true }), '28-vm-storage-phone');
+  await header.getByRole('button', { name: 'Shut down' }).click();
+  await dialog.getByRole('button', { name: 'Shut down' }).click();
+  await header.getByRole('button', { name: 'Start', exact: true }).waitFor();
+  await asha.getByRole('button', { name: 'Remove scsi1' }).click();
+  await dialog.getByRole('button', { name: 'Remove disk' }).click();
+  await asha.getByRole('cell', { name: 'scsi1', exact: true }).waitFor({ state: 'detached' });
+  await idle();
+  await tab('Snapshots');
+  await asha.getByRole('button', { name: 'Take snapshot', exact: true }).click();
+  await dialog.getByLabel('Name', { exact: true }).fill('Before the upgrade');
+  await dialog.getByRole('button', { name: 'Take snapshot' }).click();
+  await asha.getByRole('cell').getByText('Ready', { exact: true }).waitFor();
+  await idle();
+  await shot(asha, '29-vm-snapshots');
+  await onPhone('snapshots', (p) => p.getByRole('cell', { name: 'Before the upgrade', exact: true }), '30-vm-snapshots-phone');
+  await more('Change size');
+  await dialog.getByRole('radio', { name: /Medium/ }).check();
+  await dialog.getByRole('button', { name: 'Change size' }).click();
+  await asha.getByText('Changing size', { exact: false }).waitFor({ state: 'detached' });
+  await idle();
+  await asha.getByRole('button', { name: 'Roll back to Before the upgrade' }).click();
+  await dialog.getByLabel('Type web-server to confirm').fill('web-server');
+  await shot(asha, '31-rollback-dialog');
+  await dialog.getByRole('button', { name: 'Roll back' }).click();
+  await dialog.waitFor({ state: 'detached' });
+  await idle();
+  await header.getByRole('button', { name: 'Start', exact: true }).click();
+  await header.getByRole('button', { name: 'Shut down' }).waitFor();
+  await tab('Details');
   // Back to the screen, for the check below that disabling the account closes it.
   await header.getByRole('link', { name: 'Open screen' }).click();
   await asha.getByText('Connected', { exact: true }).waitFor();

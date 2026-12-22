@@ -104,17 +104,17 @@ describe('preflight', () => {
     expect(fails[0]?.fix).toContain('pveum acl modify /pool/templates --tokens');
   });
 
-  it('PF5: VM.Snapshot missing warns that snapshots will not work, once that feature exists', async () => {
+  it('PF5: VM.Snapshot missing warns that snapshots will not work', async () => {
     const sim = await cluster();
     without(sim, '/pool/console', 'VM.Snapshot');
     const config = loadConfig(envFor(sim));
-    const table = OPTIONAL_PRIVILEGES.map((o) => (o.priv === 'VM.Snapshot' ? { ...o, inUse: true } : o));
-    const on = await findings(config, clientFor(config), table);
-    expect(on.warns.map((f) => f.message)).toEqual([expect.stringContaining("Snapshots won't work")]);
-    expect(on.ok).toBe(true);
-    // As shipped, snapshots are not built yet, so nothing is said about them.
     const shipped = await findings(config);
-    expect([shipped.fails, shipped.warns]).toEqual([[], []]);
+    expect(shipped.warns.map((f) => f.message)).toEqual([expect.stringContaining("Snapshots won't work")]);
+    expect(shipped.ok).toBe(true);
+    // A right for a feature that is not in use is not mentioned.
+    const off = OPTIONAL_PRIVILEGES.map((o) => (o.priv === 'VM.Snapshot' ? { ...o, inUse: false } : o));
+    const quiet = await findings(config, clientFor(config), off);
+    expect([quiet.fails, quiet.warns]).toEqual([[], []]);
   });
 
   it('PF6: rights on "/", on "/vms" or on VM 101 fail', async () => {

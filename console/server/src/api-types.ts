@@ -6,7 +6,8 @@ export type VmState =
   | 'queued' | 'creating' | 'running' | 'stopped' | 'deleting'
   | 'deleted' | 'create_failed' | 'cleanup_failed' | 'delete_failed';
 export type JobKind =
-  | 'create' | 'start' | 'stop' | 'delete' | 'reboot' | 'reset' | 'pause' | 'resume' | 'change_size' | 'start_at_boot';
+  | 'create' | 'start' | 'stop' | 'delete' | 'reboot' | 'reset' | 'pause' | 'resume' | 'change_size' | 'start_at_boot'
+  | 'disk_add' | 'disk_grow' | 'disk_remove' | 'snapshot_create' | 'snapshot_delete' | 'rollback';
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 export type AuditResult = 'ok' | 'denied' | 'failed';
 
@@ -70,6 +71,8 @@ export interface MetricPoint {
 }
 export type MetricRange = 'hour' | 'day' | 'week' | 'month';
 export interface VmTask { type: string; startedAt: number; endedAt: number | null; result: 'running' | 'ok' | 'failed'; detail: string | null }
+/** "working": being made or removed. "unknown": the console cannot tell whether it is complete. */
+export interface Snapshot { id: string; label: string; createdAt: number; diskGb: number; state: 'working' | 'ready' | 'unknown' }
 export interface ConsoleTicket { ticket: string; expiresInSeconds: number }
 
 export interface AdminUser {

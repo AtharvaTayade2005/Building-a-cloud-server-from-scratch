@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Stack, waitFor } from './helpers.js';
+import { ended, Stack, waitFor, withVm } from './helpers.js';
 
 describe('limits', () => {
   it.each([
@@ -106,6 +106,35 @@ describe('limits', () => {
     }
     const replies = await Promise.all(ids.map((id) => bob.post(`/api/vms/${id}/size`, { size: 'medium' })));
     expect(replies.map((r) => r.status).sort()).toEqual([202, 409]);
+  });
+
+  it('QA1 five snapshots asked for at once, room for one: one is taken', async () => {
+    const { stack, bob, id } = await withVm({}, { snapshots: 1 });
+    const replies = await Promise.all([1, 2, 3, 4, 5].map((i) => bob.post(`/api/vms/${id}/snapshots`, { label: `s${i}` })));
+    expect(replies.map((r) => r.status).sort()).toEqual([202, 409, 409, 409, 409]);
+    expect((await ended(stack, bob, id)).job).toBeNull();
+    expect(stack.db.prepare('SELECT * FROM snapshots').all()).toHaveLength(1);
+    expect((await bob.post(`/api/vms/${id}/snapshots`, { label: 'six' })).body.error.code).toBe('QUOTA_EXCEEDED');
+  });
+
+  it('QA2 disks added to two VMs at once, room for one', async () => {
+    const stack = await Stack.start({ sim: { otherMs: 100 } });
+    const admin = await stack.admin();
+    const bob = await stack.user(admin, 'bob', { diskGb: 114 });
+    const ids = [(await bob.running('a')).id, (await bob.running('b')).id];
+    const replies = await Promise.all(ids.map((id) => bob.post(`/api/vms/${id}/disks`, { sizeGb: 50 })));
+    expect(replies.map((r) => r.status).sort()).toEqual([202, 409]);
+    expect(replies.find((r) => r.status === 409)!.body.error.code).toBe('QUOTA_EXCEEDED');
+  });
+
+  it("QA4 an admin adding a disk to Bob's VM uses Bob's limit", async () => {
+    const stack = await Stack.start();
+    const admin = await stack.admin();
+    await stack.raiseLimits(admin);
+    const bob = await stack.user(admin, 'bob', { diskGb: 40 });
+    const vm = await bob.running('web');
+    const refused = await admin.post(`/api/vms/${vm.id}/disks`, { sizeGb: 10 });
+    expect([refused.status, refused.body.error.detail]).toEqual([409, 'This needs 42 GB of disk; your limit is 40.']);
   });
 
   it("QA4 an admin changing Bob's VM uses Bob's limit, not their own", async () => {

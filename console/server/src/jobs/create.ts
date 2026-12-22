@@ -11,6 +11,7 @@ import { dataDisks, encodeSshKeys, listNets, memoryMb } from '../proxmox/parse.j
 import { open } from '../security/secretbox.js';
 import { pickVmid } from '../services/vms.js';
 import { removeVm } from './delete.js';
+import { growDisk } from './disks.js';
 import { finish } from './outcome.js';
 import { guard, requireSafeConfig, runStart } from './power.js';
 import { isFinishedClone, NeverStarted, reconcile, rememberCloneTask, Unknown } from './reconcile.js';
@@ -144,37 +145,6 @@ async function configure(ctx: JobCtx, job: JobRow): Promise<void> {
   save(ctx, job, { step: 'resize' });
 }
 
-async function resize(ctx: JobCtx, job: JobRow): Promise<void> {
-  const deadline = ctx.now() + 30 * MINUTE;
-  const row = vmRow(ctx, job);
-  const disk = templateRow(ctx, job).boot_disk;
-  for (;;) {
-    if (job.upid) {
-      const result = await waitTask(ctx, job.upid, deadline);
-      if (!result?.ok) throw new JobFailure('RESIZE_FAILED', result?.exit ?? 'Proxmox did not finish in time.');
-      save(ctx, job, { upid: null, submitted_at: null });
-    }
-    // The size is read again each time, so a repeated or lost request can never grow the disk twice.
-    let vm = await guard(ctx, job, deadline);
-    const config = await retry(ctx, deadline, () => ctx.client.getConfig(vm.node, vm.vmid));
-    const size = dataDisks(config).find((d) => d.name === disk)?.sizeGb;
-    if (size === undefined) throw new JobFailure('VERIFY_FAILED', `The VM has no disk ${disk}.`);
-    if (size >= row.disk_gb) return save(ctx, job, { step: 'verify' });
-    vm = await guard(ctx, job, deadline);
-    if (ctx.now() >= deadline) throw new JobFailure('RESIZE_FAILED', 'Timed out.');
-    if (!vm.lock) {
-      save(ctx, job, { submitted_at: ctx.now() });
-      try {
-        save(ctx, job, { upid: await ctx.client.resize(vm, disk, row.disk_gb) });
-        continue;
-      } catch (err) {
-        if (!(err instanceof PveUnreachable)) throw err;
-      }
-    }
-    await sleep(ctx, ctx.config.timing.taskPollMs);
-  }
-}
-
 /** Last look before the first start: exactly what was asked for, and only on the allowed network. */
 async function verify(ctx: JobCtx, job: JobRow): Promise<void> {
   const deadline = ctx.now() + 5 * MINUTE;
@@ -225,7 +195,10 @@ export async function advanceCreate(ctx: JobCtx, job: JobRow): Promise<void> {
         case 'reconcile': await reconcile(ctx, job); break;
         case 'clone_wait': await cloneWait(ctx, job); break;
         case 'configure': await configure(ctx, job); break;
-        case 'resize': await resize(ctx, job); break;
+        case 'resize':
+          await growDisk(ctx, job, templateRow(ctx, job).boot_disk, vmRow(ctx, job).disk_gb, 'RESIZE_FAILED');
+          save(ctx, job, { step: 'verify' });
+          break;
         case 'verify': await verify(ctx, job); break;
         case 'start':
           await runStart(ctx, job);

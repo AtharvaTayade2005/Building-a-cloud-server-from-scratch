@@ -2,7 +2,7 @@
 import { updateJob, type JobOptions, type JobRow } from '../db/jobs.js';
 import type { ErrorCode } from '../errors.js';
 import { PveError, PveUnreachable } from '../proxmox/client.js';
-import type { ManagedVm } from '../proxmox/guard.js';
+import { GuardError, type ManagedVm } from '../proxmox/guard.js';
 import { guard } from './power.js';
 import { check, JobFailure, MINUTE, retry, save, sleep, Stopped, Superseded, waitTask, type JobCtx } from './wait-task.js';
 
@@ -15,6 +15,8 @@ export interface TaskSpec {
   send: (vm: ManagedVm) => Promise<string | null>;
   /** False for a request that must never run twice. */
   repeatable: boolean;
+  /** The task replaces the VM's settings, so while it runs the console may not recognise the VM. */
+  hidesVm?: boolean;
 }
 
 const MAX_SENDS = 3;
@@ -23,6 +25,8 @@ export async function runTask(ctx: JobCtx, job: JobRow, spec: TaskSpec): Promise
   const deadline = ctx.now() + spec.minutes * MINUTE;
   const options = () => JSON.parse(job.options) as JobOptions;
   const clear = () => save(ctx, job, { upid: null, submitted_at: null });
+  // Done. The next request of the same job gets its own count of sends.
+  const finished = () => save(ctx, job, { upid: null, submitted_at: null, options: JSON.stringify({ ...options(), sends: undefined }) });
   const isDone = async (vm: ManagedVm) => spec.done !== undefined && (await retry(ctx, deadline, () => spec.done!(vm)));
 
   for (;;) {
@@ -42,19 +46,26 @@ export async function runTask(ctx: JobCtx, job: JobRow, spec: TaskSpec): Promise
       }
       clear();
       // A task can fail although the result is there.
-      if (result.ok || (await isDone(await guard(ctx, job, ctx.now())))) return;
+      if (result.ok || (await isDone(await guard(ctx, job, ctx.now())))) return finished();
       throw new JobFailure(spec.failure, result.exit);
     }
 
     if (ctx.now() >= deadline) throw new JobFailure(spec.failure, 'Timed out.');
-    const vm = await guard(ctx, job, deadline);
+    let vm: ManagedVm;
+    try {
+      vm = await guard(ctx, job, deadline);
+    } catch (err) {
+      if (!(spec.hidesVm && job.submitted_at !== null && err instanceof GuardError)) throw err;
+      await sleep(ctx, ctx.config.timing.taskPollMs);
+      continue;
+    }
     if (vm.lock) {
       // After sending, the lock is most likely our own work.
       if (job.submitted_at === null) throw new JobFailure(spec.failure, `VM is locked (${vm.lock})`);
       await sleep(ctx, ctx.config.timing.taskPollMs);
       continue;
     }
-    if (await isDone(vm)) return clear();
+    if (await isDone(vm)) return finished();
     if (job.submitted_at !== null) {
       // Sent, perhaps, but the task ID was never saved.
       if (!spec.repeatable) throw new JobFailure('ACTION_UNKNOWN');
@@ -70,8 +81,8 @@ export async function runTask(ctx: JobCtx, job: JobRow, spec: TaskSpec): Promise
     try {
       const upid = await spec.send(vm);
       if (upid === null) {
+        if (!spec.done) return finished();
         clear();
-        if (!spec.done) return;
         continue;
       }
       // Saved even while shutting down, so the next start does not have to guess.

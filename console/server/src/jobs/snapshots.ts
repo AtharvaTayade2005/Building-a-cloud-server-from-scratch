@@ -1,0 +1,97 @@
+// Taking and removing snapshots, and rolling a VM's disks back to one.
+import type { JobOptions, JobRow } from '../db/jobs.js';
+import { deleteSnapshotRow, findSnapshot, setSnapshotState, type SnapshotRow } from '../db/snapshots.js';
+import { normalise, syncFromConfig } from './config.js';
+import { finish } from './outcome.js';
+import { guard, realStatus } from './power.js';
+import { runTask, type TaskSpec } from './run-task.js';
+import {
+  describeError, JobFailure, MINUTE, retry, save, Stopped, Superseded, type JobCtx,
+} from './wait-task.js';
+
+function snapshotOf(ctx: JobCtx, job: JobRow): SnapshotRow {
+  const row = findSnapshot(ctx.db, (JSON.parse(job.options) as JobOptions).itemId as string, job.vm_id);
+  if (!row) throw new JobFailure('SNAPSHOT_NOT_FOUND');
+  return row;
+}
+
+/** null if Proxmox cannot be asked. */
+async function isListed(ctx: JobCtx, job: JobRow, name: string): Promise<boolean | null> {
+  try {
+    const deadline = ctx.now() + MINUTE;
+    const vm = await guard(ctx, job, deadline);
+    return (await retry(ctx, deadline, () => ctx.client.listSnapshots(vm))).includes(name);
+  } catch (err) {
+    if (err instanceof Stopped || err instanceof Superseded || ctx.signal.aborted) throw err;
+    return null;
+  }
+}
+
+export async function advanceSnapshot(ctx: JobCtx, job: JobRow): Promise<void> {
+  const taking = job.kind === 'snapshot_create';
+  const before = job.kind;
+  let row: SnapshotRow | undefined;
+  try {
+    row = snapshotOf(ctx, job);
+    const name = row.pve_name;
+    const listed = async (vm: Parameters<TaskSpec['send']>[0]) => (await ctx.client.listSnapshots(vm)).includes(name);
+    await runTask(ctx, job, {
+      failure: 'SNAPSHOT_FAILED',
+      // Removing a snapshot can take long on slow storage.
+      minutes: ctx.config.cloneTimeoutMs / MINUTE,
+      repeatable: true,
+      done: async (vm) => (await listed(vm)) === taking,
+      send: (vm) => (taking ? ctx.client.createSnapshot(vm, name) : ctx.client.deleteSnapshot(vm, name)),
+    });
+  } catch (err) {
+    if (err instanceof Stopped || err instanceof Superseded || ctx.signal.aborted) throw err;
+    const error = describeError(ctx, err, 'SNAPSHOT_FAILED');
+    // A snapshot that was certainly not made frees its place. In any doubt the row stays and counts.
+    const gone = row !== undefined && (await isListed(ctx, job, row.pve_name)) === false;
+    const id = row?.id;
+    finish(ctx, job, {
+      ...(await realStatus(ctx, job, 'stopped')), vmError: error, jobError: error,
+      also: (db) => {
+        if (id === undefined) return;
+        if (gone && before === 'snapshot_create') deleteSnapshotRow(db, id);
+        else setSnapshotState(db, id, 'unknown');
+      },
+    });
+    return;
+  }
+  const { id } = row;
+  finish(ctx, job, {
+    ...(await realStatus(ctx, job, 'stopped')),
+    also: (db) => (taking ? setSnapshotState(db, id, 'ready') : deleteSnapshotRow(db, id)),
+  });
+}
+
+/** Two steps: the disks go back, then the VM's settings are put to what they are now. */
+export async function advanceRollback(ctx: JobCtx, job: JobRow): Promise<void> {
+  try {
+    if (job.step === 'rollback') {
+      const { pve_name: name } = snapshotOf(ctx, job);
+      // Repeating it is harmless: the VM stays stopped and the result is the same.
+      await runTask(ctx, job, {
+        failure: 'ROLLBACK_FAILED',
+        minutes: ctx.config.cloneTimeoutMs / MINUTE,
+        repeatable: true,
+        send: (vm) => {
+          // Proxmox would stop a running VM to do this. Nobody asked for that.
+          if (vm.status !== 'stopped') throw new JobFailure('ROLLBACK_FAILED', 'The VM is running.');
+          return ctx.client.rollback(vm, name);
+        },
+      });
+      save(ctx, job, { step: 'normalise' });
+    }
+    await normalise(ctx, job, 'ROLLBACK_FAILED');
+  } catch (err) {
+    if (err instanceof Stopped || err instanceof Superseded || ctx.signal.aborted) throw err;
+    const error = describeError(ctx, err, 'ROLLBACK_FAILED');
+    const vmPatch = await syncFromConfig(ctx, job, 'disk');
+    finish(ctx, job, { ...(await realStatus(ctx, job, 'stopped')), vmPatch, vmError: error, jobError: error });
+    return;
+  }
+  const vmPatch = await syncFromConfig(ctx, job, 'disk');
+  finish(ctx, job, { ...(await realStatus(ctx, job, 'stopped')), vmPatch });
+}

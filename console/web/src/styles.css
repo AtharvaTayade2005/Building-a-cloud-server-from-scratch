@@ -104,6 +104,7 @@ a.slot-empty { color: var(--petrol); font-weight: 600; text-decoration: underlin
 .slot-fill { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--work); }
 
 /* Tabs below a title */
+.title-row h2 { margin: 0; }
 .tabs { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s5) 0; border-bottom: 1px solid var(--line); }
 .tabs a { padding: var(--s2) var(--s3); color: var(--ink); text-decoration: none; }
 .tabs a:hover { background: var(--surface); }

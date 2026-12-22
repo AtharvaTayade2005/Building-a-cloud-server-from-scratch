@@ -85,6 +85,7 @@ export function Dashboard() {
               <QuotaBar label="Processors (vCPU)" used={data.me.usage.cores} limit={data.me.limits.cores} />
               <QuotaBar label="Memory" used={data.me.usage.memoryMb / 1024} limit={data.me.limits.memoryMb / 1024} unit="GB" />
               <QuotaBar label="Disk" used={data.me.usage.diskGb} limit={data.me.limits.diskGb} unit="GB" />
+              <QuotaBar label="Snapshots" used={data.me.usage.snapshots} limit={data.me.limits.snapshots} />
             </div>
             <p className="hint">Stopped VMs count too, because their disk is still there.</p>
           </section>

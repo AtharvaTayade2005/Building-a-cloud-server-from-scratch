@@ -1,6 +1,6 @@
 import type {
   AdminStatus, AdminTemplate, AdminUser, ApiErrorBody, Audit, ConsoleTicket, CreatedUser, ErrorInfo,
-  Items, LaunchInput, Limits, Me, MetricPoint, MetricRange, Options, Role, SizeId, SshKey, Vm, VmLive, VmTask,
+  Items, LaunchInput, Limits, Me, MetricPoint, MetricRange, Options, Role, SizeId, Snapshot, SshKey, Vm, VmLive, VmTask,
 } from '../../server/src/api-types.ts';
 
 export class ApiError extends Error {
@@ -81,6 +81,14 @@ export const api = {
   live: (id: string) => call<VmLive>('GET', `${vmPath(id)}/live`),
   metrics: (id: string, range: MetricRange) => call<Items<MetricPoint>>('GET', `${vmPath(id)}/metrics${query({ range })}`),
   tasks: (id: string) => call<Items<VmTask>>('GET', `${vmPath(id)}/tasks`),
+  addDisk: (id: string, sizeGb: number) => call<Vm>('POST', `${vmPath(id)}/disks`, { sizeGb }),
+  growDisk: (id: string, disk: string, sizeGb: number) => call<Vm>('POST', `${vmPath(id)}/disks/${disk}/grow`, { sizeGb }),
+  removeDisk: (id: string, disk: string) => call<Vm>('DELETE', `${vmPath(id)}/disks/${disk}`),
+  snapshots: (id: string) => call<Items<Snapshot>>('GET', `${vmPath(id)}/snapshots`),
+  takeSnapshot: (id: string, label: string) => call<Vm>('POST', `${vmPath(id)}/snapshots`, { label }),
+  deleteSnapshot: (id: string, item: string) => call<Vm>('DELETE', `${vmPath(id)}/snapshots/${encodeURIComponent(item)}`),
+  rollback: (id: string, item: string, confirmName: string) =>
+    call<Vm>('POST', `${vmPath(id)}/snapshots/${encodeURIComponent(item)}/rollback`, { confirmName }),
   keys: () => call<Items<SshKey>>('GET', '/api/ssh-keys'),
   addKey: (name: string, publicKey: string) => call<SshKey>('POST', '/api/ssh-keys', { name, publicKey }),
   removeKey: (id: number) => call<{ ok: boolean }>('DELETE', `/api/ssh-keys/${id}`),

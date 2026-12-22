@@ -271,6 +271,34 @@ export function makeCerts(): string {
   return dir;
 }
 
+/** Waits for the newest job on the VM to end and returns the VM as the client then sees it. */
+export async function ended(stack: Stack, client: Client, id: string): Promise<Vm> {
+  await waitFor(() => ['succeeded', 'failed'].includes(stack.step(id)!.status), () => `the job to end (${JSON.stringify(stack.step(id))})`);
+  return client.vm(id);
+}
+
+/** Sends a change below the VM, expects it to be accepted and waits for it to end. */
+export async function run(stack: Stack, client: Client, id: string, path: string, body: unknown = {}, method = 'POST'): Promise<Vm> {
+  const res = await client.request(method, `/api/vms/${id}/${path}`, body);
+  expect(res.status, res.text).toBe(202);
+  return ended(stack, client, id);
+}
+
+/** Changing requests whose path ends like this. */
+export const sent = (stack: Stack, tail: string, method?: string) =>
+  stack.mutations().filter((r) => r.path.endsWith(tail) && (!method || r.method === method)).length;
+
+/** A stack with an administrator and a user "bob" who has one running VM called "web". */
+export async function withVm(options: StackOptions = {}, limits?: Partial<Limits>) {
+  const stack = await Stack.start(options);
+  const admin = await stack.admin();
+  const bob = await stack.user(admin, 'bob', limits);
+  const { id } = await bob.running('web');
+  const stop = () => run(stack, bob, id, 'stop', { mode: 'force' });
+  const usage = async () => (await bob.get('/api/me')).body.usage as Limits;
+  return { stack, admin, bob, id, stop, usage };
+}
+
 const stacks: Stack[] = [];
 
 /** VM 101 is the real test VM. No request the console sends may even mention it. */

@@ -131,3 +131,57 @@ describe('simulator: rights and read calls', () => {
   });
 });
 
+
+describe('simulator: snapshots and disks', () => {
+  const vmid = 5000;
+  const make = async () => {
+    await start();
+    sim.control.patch(vmid, {
+      pool: 'console',
+      config: { description: 'now', scsi0: 'vmpool:vm-5000-disk-0,size=32G', cores: 1, net0: 'virtio=BC:24:11:00:00:01,bridge=labnet' },
+    });
+    return sim.state.vms.get(vmid)!;
+  };
+  const base = `/nodes/pve1/qemu/${vmid}`;
+  const settled = () => new Promise((r) => setTimeout(r, 60));
+
+  it('refuses snapshot calls without VM.Snapshot, and every one of them for VM 101', async () => {
+    await make();
+    const rights = sim.state.acl.get('/pool/console')!.privs;
+    sim.control.setAcl('/pool/console', rights.filter((p) => p !== 'VM.Snapshot'));
+    expect(await send('POST', `${base}/snapshot`, { snapname: 'one' })).toBe(403);
+    expect(await send('DELETE', `${base}/snapshot/one`)).toBe(403);
+    expect(await send('POST', `${base}/snapshot/one/rollback`)).toBe(403);
+    sim.control.setAcl('/pool/console', rights);
+    for (const [method, path] of [
+      ['POST', 'snapshot'], ['DELETE', 'snapshot/x'], ['POST', 'snapshot/x/rollback'], ['PUT', 'config'],
+    ] as const) {
+      expect(await send(method, `/nodes/pve3/qemu/101/${path}`, { delete: 'scsi0', force: '1' })).toBe(403);
+    }
+    expect((await get('/nodes/pve3/qemu/101/snapshot')).status).toBe(403);
+  });
+
+  it('a rollback keeps the description and restores the rest; a later disk becomes unused', async () => {
+    const vm = await make();
+    expect(await send('POST', `${base}/snapshot`, { snapname: 'one' })).toBe(200);
+    await settled();
+    sim.control.patch(vmid, { config: { description: 'later', cores: 4, scsi1: 'vmpool:vm-5000-disk-1,size=8G' } });
+    expect(await send('POST', `${base}/snapshot/one/rollback`)).toBe(200);
+    await settled();
+    expect(vm).toBe(sim.state.vms.get(vmid));
+    expect(sim.state.vms.get(vmid)!.config).toMatchObject({ description: 'later', cores: 1, unused0: 'vmpool:vm-5000-disk-1' });
+    expect(sim.state.vms.get(vmid)!.config['scsi1']).toBeUndefined();
+  });
+
+  it('checks the digest, and will not free a disk that a snapshot has', async () => {
+    await make();
+    expect(await send('PUT', `${base}/config`, { scsi1: 'vmpool:8', digest: 'old' })).toBe(500);
+    const { digest } = (await get(`${base}/config`)).data;
+    expect(await send('PUT', `${base}/config`, { scsi1: 'vmpool:8', digest })).toBe(200);
+    expect(await send('POST', `${base}/snapshot`, { snapname: 'one' })).toBe(200);
+    await settled();
+    expect(await send('PUT', `${base}/config`, { delete: 'scsi1', force: '1' })).toBe(500);
+    expect(await send('PUT', `${base}/config`, { delete: 'scsi1' })).toBe(200);
+    expect(sim.state.vms.get(vmid)!.config['unused0']).toBe('vmpool:vm-5000-disk-1');
+  });
+});

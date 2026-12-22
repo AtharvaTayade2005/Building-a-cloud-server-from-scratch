@@ -3,13 +3,14 @@
 import type { SizeId } from '../api-types.js';
 import type { JobOptions, JobRow } from '../db/jobs.js';
 import { getVm, type VmRow } from '../db/vms.js';
-import { coresOf, findDisks, memoryMb } from '../proxmox/parse.js';
+import type { ErrorCode } from '../errors.js';
+import { coresOf, findDisks, listNets, memoryMb } from '../proxmox/parse.js';
 import type { VmConfig } from '../proxmox/types.js';
 import { SIZES } from '../sizes.js';
 import { finish, type VmPatch } from './outcome.js';
 import { guard, realStatus } from './power.js';
 import { runTask, type TaskSpec } from './run-task.js';
-import { describeError, Stopped, Superseded, type JobCtx } from './wait-task.js';
+import { describeError, JobFailure, MINUTE, retry, Stopped, Superseded, type JobCtx } from './wait-task.js';
 
 /** The size columns as the config shows them. */
 export function sizesFrom(config: VmConfig, row: Pick<VmRow, 'disk_gb' | 'size'>, which: 'all' | 'disk'): VmPatch {
@@ -29,7 +30,8 @@ export function sizesFrom(config: VmConfig, row: Pick<VmRow, 'disk_gb' | 'size'>
 export async function syncFromConfig(ctx: JobCtx, job: JobRow, which: 'all' | 'disk'): Promise<VmPatch | undefined> {
   try {
     const vm = await guard(ctx, job, ctx.now());
-    const config = await ctx.client.getConfig(vm.node, vm.vmid);
+    // Including changes still waiting for a restart: a disk that is on its way is already allocated.
+    const config = await ctx.client.getConfig(vm.node, vm.vmid, true);
     return sizesFrom(config, getVm(ctx.db, job.vm_id) as VmRow, which);
   } catch (err) {
     if (err instanceof Stopped || err instanceof Superseded || ctx.signal.aborted) throw err;
@@ -39,9 +41,11 @@ export async function syncFromConfig(ctx: JobCtx, job: JobRow, which: 'all' | 'd
 }
 
 /** A settings change is made at once, so it can safely be sent again. */
-function settingsSpec(ctx: JobCtx, params: Record<string, string>, matches: (c: VmConfig) => boolean): TaskSpec {
+function settingsSpec(
+  ctx: JobCtx, params: Record<string, string>, matches: (c: VmConfig) => boolean, failure: ErrorCode = 'CONFIGURE_FAILED',
+): TaskSpec {
   return {
-    failure: 'CONFIGURE_FAILED',
+    failure,
     minutes: 5,
     repeatable: true,
     done: async (vm) => matches(await ctx.client.getConfig(vm.node, vm.vmid)),
@@ -81,4 +85,25 @@ export async function advanceStartAtBoot(ctx: JobCtx, job: JobRow): Promise<void
     return;
   }
   finish(ctx, job, { ...(await realStatus(ctx, job, before)), vmPatch: { start_at_boot: onboot ? 1 : 0 } });
+}
+
+/**
+ * After the disks were put back to an earlier time, everything else is set to what it is now: only the disks
+ * go back. A VM with a card on another network is left stopped, and the check before every start keeps it so.
+ */
+export async function normalise(ctx: JobCtx, job: JobRow, failure: ErrorCode): Promise<void> {
+  const deadline = ctx.now() + 5 * MINUTE;
+  const vm = await guard(ctx, job, deadline);
+  for (const pending of [false, true]) {
+    const nets = listNets(await retry(ctx, deadline, () => ctx.client.getConfig(vm.node, vm.vmid, pending)));
+    if (nets.length !== 1 || nets[0]?.name !== 'net0' || nets[0].bridge !== ctx.config.vmNetwork) {
+      throw new JobFailure('NETWORK_NOT_ALLOWED', nets.map((n) => `${n.name}: ${n.bridge ?? 'none'}`).join(', '));
+    }
+  }
+  const row = getVm(ctx.db, job.vm_id) as VmRow;
+  const params = { cores: String(row.cores), sockets: '1', memory: String(row.memory_mb), onboot: String(row.start_at_boot) };
+  const matches = (c: VmConfig) =>
+    Number(c['cores']) === row.cores && Number(c['sockets'] ?? 1) === 1 && memoryMb(c) === row.memory_mb
+    && Number(c['onboot'] ?? 0) === row.start_at_boot;
+  await runTask(ctx, job, settingsSpec(ctx, params, matches, failure));
 }

@@ -8,7 +8,9 @@ import { advancePowerAction } from './actions.js';
 import { advanceChangeSize, advanceStartAtBoot } from './config.js';
 import { advanceCreate } from './create.js';
 import { advanceDelete } from './delete.js';
+import { advanceDisk } from './disks.js';
 import { advanceStart, advanceStop } from './power.js';
+import { advanceRollback, advanceSnapshot } from './snapshots.js';
 import { Stopped, Superseded, type JobCtx } from './wait-task.js';
 
 type Lane = 'create' | 'power' | 'slow';
@@ -18,6 +20,8 @@ const ADVANCE: Record<JobRow['kind'], (ctx: JobCtx, job: JobRow) => Promise<void
   create: advanceCreate, start: advanceStart, stop: advanceStop, delete: advanceDelete,
   reboot: advancePowerAction, reset: advancePowerAction, pause: advancePowerAction, resume: advancePowerAction,
   change_size: advanceChangeSize, start_at_boot: advanceStartAtBoot,
+  disk_add: advanceDisk, disk_grow: advanceDisk, disk_remove: advanceDisk,
+  snapshot_create: advanceSnapshot, snapshot_delete: advanceSnapshot, rollback: advanceRollback,
 };
 /** Storage work that can take hours. One at a time, so it never holds up Start and Stop. */
 const SLOW_KINDS: ReadonlySet<string> = new Set(['backup_create', 'restore', 'rollback']);

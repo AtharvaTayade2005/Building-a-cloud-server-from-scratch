@@ -15,6 +15,7 @@ test('a graph of only zeros stays on the bottom line', () => {
 });
 
 test('every kind of job has words for it', () => {
-  const kinds = ['create', 'start', 'stop', 'delete', 'reboot', 'reset', 'pause', 'resume', 'change_size', 'start_at_boot'];
+  const kinds = ['create', 'start', 'stop', 'delete', 'reboot', 'reset', 'pause', 'resume', 'change_size', 'start_at_boot',
+    'disk_add', 'disk_grow', 'disk_remove', 'snapshot_create', 'snapshot_delete', 'rollback'];
   expect(Object.keys(JOB_LABEL).sort()).toEqual(kinds.sort());
 });

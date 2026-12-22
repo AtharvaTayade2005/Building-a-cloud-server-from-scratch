@@ -5,20 +5,24 @@ import { api, ApiError } from '../api.ts';
 import { useMe } from '../auth.tsx';
 import { ErrorAlert } from '../components/Alert.tsx';
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
-import { Field } from '../components/Field.tsx';
 import { isActive, JobProgress } from '../components/JobProgress.tsx';
 import { Loading } from '../components/Loading.tsx';
 import { StateBadge } from '../components/StateBadge.tsx';
 import { Tabs } from '../components/Tabs.tsx';
+import { TypedName } from '../components/TypedName.tsx';
 import { usePolling } from '../usePolling.ts';
 import { ChangeSizeDialog, StartAtBootDialog } from './vm/Dialogs.tsx';
 import { History } from './vm/History.tsx';
 import { Monitoring } from './vm/Monitoring.tsx';
 import { Tasks } from './vm/Tasks.tsx';
 import { Overview } from './vm/Overview.tsx';
+import { Snapshots } from './vm/Snapshots.tsx';
+import { Storage } from './vm/Storage.tsx';
 import { NotFound } from './NotFound.tsx';
 
 type Dialog = 'shutdown' | 'force' | 'delete' | 'reboot' | 'reset' | 'pause' | 'size' | 'boot' | null;
+
+const TABS = ['monitoring', 'storage', 'snapshots', 'activity'];
 
 export function VmDetails() {
   const { id = '', tab } = useParams();
@@ -39,7 +43,7 @@ export function VmDetails() {
     );
   }
   if (!vm) return error ? <ErrorAlert error={error} /> : <Loading />;
-  if (tab !== undefined && tab !== 'monitoring' && tab !== 'activity') return <NotFound />;
+  if (tab !== undefined && !TABS.includes(tab)) return <NotFound />;
 
   const busy = isActive(vm.job);
   const stuck = vm.state === 'cleanup_failed' || vm.state === 'delete_failed';
@@ -106,10 +110,14 @@ export function VmDetails() {
       <Tabs label="About this VM" tabs={[
         { to: `/vms/${vm.id}`, label: 'Details' },
         { to: `/vms/${vm.id}/monitoring`, label: 'Monitoring' },
+        { to: `/vms/${vm.id}/storage`, label: 'Storage' },
+        { to: `/vms/${vm.id}/snapshots`, label: 'Snapshots' },
         { to: `/vms/${vm.id}/activity`, label: 'Activity' },
       ]} />
       {tab === undefined && <Overview key={vm.id} vm={vm} onChange={reload} />}
       {tab === 'monitoring' && (exists ? <Monitoring vm={vm} /> : <p>There is nothing to show until the VM exists.</p>)}
+      {tab === 'storage' && (exists ? <Storage key={vm.id} vm={vm} busy={busy} act={act} /> : <p>There is nothing to show until the VM exists.</p>)}
+      {tab === 'snapshots' && (exists ? <Snapshots key={vm.id} vm={vm} busy={busy} act={act} /> : <p>There is nothing to show until the VM exists.</p>)}
       {tab === 'activity' && <History id={vm.id} busy={busy} />}
       {tab === 'activity' && exists && <Tasks id={vm.id} busy={busy} />}
 
@@ -148,7 +156,7 @@ export function VmDetails() {
             else await reload();
           }}>
           <p>{waiting ? 'It leaves the line and nothing is created.' : 'The VM and everything on its disk are removed. This can\'t be undone.'}</p>
-          <Field label={`Type ${vm.name} to confirm`} autoComplete="off" autoCapitalize="none" spellCheck={false} value={typed} onChange={(e) => setTyped(e.target.value)} />
+          <TypedName name={vm.name} value={typed} onChange={setTyped} />
         </ConfirmDialog>
       )}
     </>

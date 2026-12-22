@@ -379,6 +379,19 @@ export class ProxmoxClient {
     return this.task('POST', `${this.path(vm)}/status/resume`);
   }
 
+  /** Disks only: the memory of a running VM is not saved. */
+  createSnapshot(vm: ManagedVm, name: string): Promise<string> {
+    return this.task('POST', `${this.path(vm)}/snapshot`, { snapname: name, vmstate: '0' });
+  }
+
+  deleteSnapshot(vm: ManagedVm, name: string): Promise<string> {
+    return this.task('DELETE', `${this.path(vm)}/snapshot/${enc(name)}`);
+  }
+
+  rollback(vm: ManagedVm, name: string): Promise<string> {
+    return this.task('POST', `${this.path(vm)}/snapshot/${enc(name)}/rollback`, { start: '0' });
+  }
+
   destroy(vm: ManagedVm): Promise<string> {
     return this.task('DELETE', this.path(vm), { purge: '1', 'destroy-unreferenced-disks': '0' });
   }
@@ -388,6 +401,13 @@ export class ProxmoxClient {
   async usage(vm: ManagedVm): Promise<{ uptime: number | null; cpu: number | null; mem: number | null; maxmem: number | null }> {
     const d = (await this.get(`${this.path(vm)}/status/current`)) as Record<string, unknown>;
     return { uptime: numberOrNull(d['uptime']), cpu: numberOrNull(d['cpu']), mem: numberOrNull(d['mem']), maxmem: numberOrNull(d['maxmem']) };
+  }
+
+  /** The names Proxmox has for this VM's snapshots. */
+  async listSnapshots(vm: ManagedVm): Promise<string[]> {
+    const data = (await this.get(`${this.path(vm)}/snapshot`)) as { name: string }[];
+    // "current" stands for the VM as it is now and is not a snapshot.
+    return data.map((s) => s.name).filter((name) => name !== 'current');
   }
 
   /** null if the guest agent cannot be asked: not installed, not running, or not permitted. */
