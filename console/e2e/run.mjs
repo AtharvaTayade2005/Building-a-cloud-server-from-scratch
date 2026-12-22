@@ -1,0 +1,180 @@
+// A robot that uses the console like people do, in a real browser, against the simulator.
+// Needs: npm run build. Run: npm run test:e2e
+import { spawn } from 'node:child_process';
+import { strict as assert } from 'node:assert';
+import { mkdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
+
+const here = (p) => fileURLToPath(new URL(p, import.meta.url));
+const require = createRequire(process.env.PLAYWRIGHT_ROOT ?? '/opt/node-tools/');
+const { chromium } = require('playwright');
+const shots = here('./screenshots/');
+mkdirSync(shots, { recursive: true });
+
+const demo = spawn(process.execPath, [here('../scripts/demo.mjs'), '--clone-ms', '5000'], { stdio: ['ignore', 'pipe', 'inherit'] });
+const info = await new Promise((resolve, reject) => {
+  createInterface({ input: demo.stdout }).on('line', (line) => { if (line.startsWith('{')) resolve(JSON.parse(line)); });
+  demo.once('exit', (code) => reject(new Error(`demo stopped early (${code})`)));
+});
+const { url, adminUser, adminPassword } = info;
+// The log-in passwords are made up for each run.
+const newPassword = () => `e2e ${crypto.randomUUID()}`;
+
+const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
+const problems = [];
+
+async function person(options = {}) {
+  const context = await browser.newContext({ baseURL: url, viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2, colorScheme: 'light', ...options });
+  context.setDefaultTimeout(10_000);
+  const page = await context.newPage();
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  page.on('console', (m) => {
+    // The browser logs every 4xx answer as an error. Those are expected where the robot does something forbidden.
+    if (m.type() === 'error' && !/Failed to load resource|WebSocket connection/.test(m.text())) problems.push(`console: ${m.text()}`);
+  });
+  page.on('request', (r) => {
+    if (!r.url().startsWith(url) && !/^(data|blob):/.test(r.url())) problems.push(`request to another host: ${r.url()}`);
+  });
+  return page;
+}
+const shot = (page, name) => page.screenshot({ path: `${shots}${name}.png`, fullPage: true });
+
+async function login(page, username, password) {
+  await page.goto('/');
+  await page.getByLabel('User name').fill(username);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Log in' }).click();
+}
+async function firstLogin(page, username, temporary) {
+  const password = newPassword();
+  await login(page, username, temporary);
+  await page.getByLabel('Temporary password', { exact: true }).fill(temporary);
+  await page.getByLabel('New password', { exact: true }).fill(password);
+  await page.getByLabel('New password again', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Change password' }).click();
+  await page.getByRole('heading', { name: 'Dashboard' }).waitFor();
+  return password;
+}
+async function addUser(admin, username) {
+  await admin.getByRole('button', { name: 'Add user' }).click();
+  await admin.getByRole('dialog').getByLabel('User name').fill(username);
+  await admin.getByRole('dialog').getByRole('button', { name: 'Add user' }).click();
+  await admin.getByText(`Temporary password for ${username}`).waitFor();
+  const password = await admin.locator('.secret').innerText();
+  await admin.getByRole('button', { name: "I've noted it" }).click();
+  return password;
+}
+const pixels = (page) => page.locator('.screen-area canvas').evaluate((c) => c.toDataURL());
+
+try {
+  const admin = await person();
+  await admin.goto('/');
+  await admin.getByRole('heading', { name: 'Log in' }).waitFor();
+  await shot(admin, '01-login');
+  await firstLogin(admin, adminUser, adminPassword);
+
+  // Admin: only a safe template can be approved.
+  await admin.getByRole('link', { name: 'Templates' }).click();
+  await admin.getByRole('row').nth(1).waitFor();
+  const bad = admin.getByRole('row').filter({ hasText: '9001' });
+  assert(await bad.getByRole('button').isDisabled(), 'a template on vmbr0 must not be approvable');
+  await admin.getByRole('row').filter({ hasText: '9000' }).getByRole('button').click();
+  await admin.getByLabel('Name users will see').fill('Rocky Linux 10');
+  await admin.getByRole('dialog').getByRole('button', { name: 'Approve' }).click();
+  await admin.getByText('Approved', { exact: true }).waitFor();
+  await shot(admin, '02-admin-templates');
+
+  await admin.getByRole('link', { name: 'Users' }).click();
+  const aliceTemp = await addUser(admin, 'asha');
+  const bobTemp = await addUser(admin, 'ravi');
+
+  // Asha launches a VM.
+  const asha = await person();
+  await firstLogin(asha, 'asha', aliceTemp);
+  await shot(asha, '03-dashboard-empty');
+  await asha.getByRole('link', { name: 'Launch a VM' }).first().click();
+  const next = () => asha.getByRole('button', { name: 'Next' }).click();
+  await asha.getByLabel('Name', { exact: true }).fill('web-server');
+  await next();
+  await next();
+  await asha.getByText('Medium').click();
+  await shot(asha, '04-launch-size');
+  await next();
+  await asha.getByLabel('Password in the VM', { exact: true }).fill(newPassword());
+  await shot(asha, '05-launch-login');
+  await next();
+  await shot(asha, '06-launch-review');
+  await asha.getByRole('button', { name: 'Launch VM' }).click();
+  await asha.getByText(/Copy template: [1-9]\d*% done/).waitFor();
+  await shot(asha, '07-vm-creating');
+  await asha.getByRole('link', { name: 'Open screen' }).waitFor({ timeout: 20_000 });
+  await shot(asha, '08-vm-running');
+  const vmUrl = asha.url();
+  await asha.getByRole('link', { name: 'Dashboard', exact: true }).click();
+  await asha.getByRole('heading', { name: /slots used/ }).waitFor();
+  await shot(asha, '09-dashboard');
+
+  // The screen really works: typing changes the picture.
+  await asha.goto(vmUrl);
+  await asha.getByRole('link', { name: 'Open screen' }).click();
+  await asha.getByText('Connected', { exact: true }).waitFor();
+  await asha.waitForTimeout(500);
+  const before = await pixels(asha);
+  await asha.locator('.screen-area canvas').click();
+  await asha.keyboard.type('hello');
+  await asha.waitForFunction((old) => document.querySelector('.screen-area canvas').toDataURL() !== old, before);
+  await asha.waitForTimeout(300);
+  await asha.screenshot({ path: `${shots}10-vm-screen.png` });
+
+  // Ravi can't find Asha's VM, even with its address.
+  const ravi = await person();
+  await firstLogin(ravi, 'ravi', bobTemp);
+  await ravi.getByRole('link', { name: 'VMs', exact: true }).click();
+  await ravi.getByText("You don't have any VMs yet.").waitFor();
+  await ravi.goto(vmUrl);
+  await ravi.getByRole('heading', { name: 'VM not found' }).waitFor();
+  await ravi.goto('/admin/users');
+  await ravi.getByRole('heading', { name: "This page doesn't exist" }).waitFor();
+
+  // Dark mode and a small phone.
+  const dark = await person({ colorScheme: 'dark', storageState: await ravi.context().storageState() });
+  await dark.goto('/launch');
+  await dark.getByLabel('Name', { exact: true }).waitFor();
+  await shot(dark, '11-launch-dark');
+  const phone = await person({ viewport: { width: 360, height: 740 }, storageState: await ravi.context().storageState() });
+  await phone.goto('/');
+  await phone.getByRole('heading', { name: 'Recent activity' }).waitFor();
+  await shot(phone, '12-dashboard-phone');
+  const wide = await phone.evaluate(() => document.documentElement.scrollWidth);
+  assert(wide <= 360, `the phone page is ${wide}px wide and scrolls sideways`);
+
+  // Disabling Asha closes her open screen at once.
+  await shot(admin, '13-admin-users');
+  await admin.getByRole('button', { name: 'Disable asha' }).click();
+  await admin.getByRole('dialog').getByRole('button', { name: 'Disable account' }).click();
+  await asha.getByText(/Your access has ended/).waitFor({ timeout: 3000 });
+
+  // Admin deletes the VM, and the log shows it all.
+  await admin.goto(vmUrl);
+  assert.equal(await admin.getByRole('link', { name: 'Open screen' }).count(), 0, "an admin must not open a user's screen");
+  await admin.getByRole('button', { name: 'Delete' }).click();
+  await admin.getByLabel('Type web-server to confirm').fill('web-server');
+  await shot(admin, '14-delete-dialog');
+  await admin.getByRole('button', { name: 'Delete VM' }).click();
+  await admin.getByRole('heading', { name: 'VM not found' }).waitFor();
+  await admin.goto('/admin/activity');
+  await admin.getByRole('row').nth(5).waitFor();
+  await shot(admin, '15-activity-log');
+  await admin.emulateMedia({ colorScheme: 'dark' });
+  await admin.goto('/admin/users');
+  await admin.getByRole('row').nth(1).waitFor();
+  await shot(admin, '16-admin-users-dark');
+
+  assert.deepEqual(problems, []);
+  console.log('e2e: passed');
+} finally {
+  await browser.close();
+  demo.kill('SIGTERM');
+}

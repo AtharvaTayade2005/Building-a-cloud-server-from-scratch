@@ -1,2 +1,38 @@
+import type { Audit } from '../../server/src/api-types.ts';
+
 /** Plain names for the action codes in the activity log. */
-export const ACTION_LABEL: Record<string, string> = {};
+export const ACTION_LABEL: Record<string, string> = {
+  login: 'Log in',
+  logout: 'Log out',
+  'password.change': 'Change password',
+  'vm.create': 'Launch VM',
+  'vm.start': 'Start VM',
+  'vm.stop': 'Stop VM',
+  'vm.delete': 'Delete VM',
+  'vm.screen': 'Open VM screen',
+  'user.create': 'Add user',
+  'user.disable': 'Disable user',
+  'user.enable': 'Enable user',
+  'user.role': 'Change role',
+  'user.limits': 'Change limits',
+  'user.reset_password': 'Reset password',
+  'template.approve': 'Approve template',
+  'template.withdraw': 'Withdraw template',
+};
+
+/** The log stores a VM's random ID as target, and "name" or "name: more" as detail. People want the name. */
+export function describeTarget(a: Audit): { on: string; note: string } {
+  if (a.targetType !== 'vm' || !a.detail) return { on: a.target ?? '', note: a.detail ?? '' };
+  const [name = '', ...rest] = a.detail.split(': ');
+  return { on: name, note: rest.join(': ') };
+}
+
+const JOB_ACTIONS = new Set(['vm.create', 'vm.start', 'vm.stop', 'vm.delete']);
+
+/** Work on a VM is logged twice: when someone asks for it, and when it ends. Only the second means it happened. */
+export function describeResult(a: Audit, note: string): string {
+  if (a.result === 'denied') return 'Refused';
+  if (a.result === 'failed') return 'Failed';
+  const isRequest = JOB_ACTIONS.has(a.action) && (note === '' || note === 'requested' || note === 'force');
+  return isRequest ? 'Requested' : 'Done';
+}

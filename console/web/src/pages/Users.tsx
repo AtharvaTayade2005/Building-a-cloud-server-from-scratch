@@ -63,7 +63,7 @@ export function Users() {
                   <td>{u.disabled ? <span className="state state-bad">Disabled</span> : <span className="state state-on">{u.mustChangePassword ? 'New password due' : 'Active'}</span>}</td>
                   <td className="nowrap">{u.usage.vms} of {u.limits.vms}</td>
                   <td className="nowrap">{u.usage.cores} of {u.limits.cores}</td>
-                  <td className="nowrap">{gb(u.usage.memoryMb)} of {gb(u.limits.memoryMb)}</td>
+                  <td className="nowrap">{u.usage.memoryMb / 1024} of {gb(u.limits.memoryMb)}</td>
                   <td className="nowrap">{u.usage.diskGb} of {u.limits.diskGb} GB</td>
                   <td>
                     <div className="actions row-actions">

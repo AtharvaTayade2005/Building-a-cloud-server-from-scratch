@@ -1,0 +1,220 @@
+# Install guide: cloud console v1
+
+> **Not run on the real cluster yet.** The console was tested only against a simulator. The Proxmox commands below come from
+> reading Proxmox's source code and documentation. Run them one at a time, compare the output, and stop if something differs.
+
+Placeholders look like `<THIS>`. Don't write real addresses, tokens or passwords into this repository.
+
+| Placeholder | Meaning | Who decides |
+|---|---|---|
+| `<CONSOLE_HOST>` | Name or address people type in the browser | **Ask the data centre admin** |
+| `<PVE_NODE_NAME>` | Name of the Proxmox node the console talks to, exactly as in its certificate | You (for example pve1's full name) |
+| `<PVE_NODE_ADDRESS>` | That node's management address | Already assigned |
+| `<TEMPLATE_ID>` | VM ID of the cloud-init template | You (plan: 9000) |
+
+## 0. Before you start
+
+- [ ] The Ceph network runs at 1 Gbit/s, not 100 Mbit/s. At about 6 MB/s, copying one 32 GB template can take well over an hour.
+- [ ] A cloud-init template exists (see step 2).
+- [ ] The admin has assigned an address for the console's own VM and agreed that campus users may reach it.
+- [ ] VM 101 is **not** part of any step here. Don't add it to a pool.
+
+**Where the console runs:** in a small separate VM (2 vCPU, 2 GB memory, 20 GB disk is enough), made by you and **not** in either
+console pool. Don't install a container engine on the Proxmox nodes themselves: it changes their firewall rules and one
+mistake there affects every VM. This guide uses Rocky Linux with Podman, because Podman is on the Rocky DVD and the servers
+have no internet.
+
+## 1. Two pools, one limited token (on one Proxmox node)
+
+**Why:** a *pool* is a folder of VMs that permissions can be attached to. The console gets rights on its own pool only.
+If the console is ever broken into, the attacker still can't touch VM 101 or `vmbr0`.
+
+```bash
+pveum pool add cloud-console   --comment "VMs made by the console"
+pveum pool add cloud-templates --comment "Templates the console may copy"
+
+pveum role add ConsoleVM       --privs "VM.Allocate VM.Audit VM.PowerMgmt VM.Console VM.Config.CPU VM.Config.Memory VM.Config.Network VM.Config.Cloudinit VM.Config.Disk VM.Config.Options Pool.Audit"
+pveum role add ConsoleTemplate --privs "VM.Audit VM.Clone Pool.Audit"
+pveum role add ConsoleStorage  --privs "Datastore.AllocateSpace Datastore.Audit"
+pveum role add ConsoleNet      --privs "SDN.Use"
+
+pveum user add console@pve --comment "Cloud console (no password, token only)"
+```
+
+Expected: no output. Now create the token. **The secret is shown once.** Put it straight into the file in step 4, not in a chat, screenshot or the repo.
+
+```bash
+pveum user token add console@pve web --privsep 1
+```
+
+`--privsep 1` means the token has its own rights. Proxmox allows only what the user **and** the token both have, so give the same rights to both:
+
+```bash
+for who in "--users console@pve" "--tokens console@pve!web"; do
+  pveum acl modify /pool/cloud-console         $who --roles ConsoleVM
+  pveum acl modify /pool/cloud-templates       $who --roles ConsoleTemplate
+  pveum acl modify /storage/vmpool             $who --roles ConsoleStorage
+  pveum acl modify /sdn/zones/pilot/labnet     $who --roles ConsoleNet
+done
+```
+
+(If the shell complains about `!`, run `set +H` first.)
+
+**Check** the result:
+
+```bash
+pveum user token permissions console@pve web
+```
+
+Expected: only the four paths above. There must be **nothing** for `/`, `/vms`, `/vms/101`, `/nodes` or `vmbr0`.
+
+**Undo:** `pveum user delete console@pve` removes the user, its token and its rights. Then `pveum role delete <name>` and `pveum pool delete <name>` (a pool must be empty).
+
+## 2. Prepare the template
+
+**Why:** the console copies this VM for every launch, so it checks the template before you can approve it. It must
+
+- be a real template (`qm template` was run) in the pool `cloud-templates`;
+- have **every** network card on `labnet`, not `vmbr0`;
+- have a cloud-init drive and exactly one disk, on `vmpool`, that it boots from.
+
+`scripts/create-rocky-template.sh` puts the card on `vmbr0`. Change that afterwards:
+
+```bash
+qm set <TEMPLATE_ID> --net0 virtio,bridge=labnet,mtu=1
+pveum pool modify cloud-templates --vms <TEMPLATE_ID>
+qm config <TEMPLATE_ID>
+```
+
+Expected in the output: `net0: ...bridge=labnet...`, a `cloudinit` drive, `template: 1`, and no other `netN` line. `mtu=1` means "use the network's own
+packet size" (1450 on `labnet`).
+
+The script also uses a serial display (`--vga serial0`). It isn't known yet whether the browser screen works with that. If the screen stays black, set
+the *template* to a normal display with `qm set <TEMPLATE_ID> --vga std` before launching new VMs.
+
+## 3. Build the container (on the laptop, which has internet)
+
+The laptop has an ARM processor and the servers are x86_64, so say explicitly which kind to build. Docker Desktop emulates the other kind; it's slower but works.
+
+```powershell
+cd console
+docker buildx build --platform linux/amd64 -t cloud-console:1.0.0 --load .
+docker image inspect cloud-console:1.0.0 --format "{{.Os}}/{{.Architecture}}"
+```
+
+Expected: `linux/amd64`. If it says `arm64`, stop: it won't run on the servers.
+
+```powershell
+docker save cloud-console:1.0.0 -o cloud-console-1.0.0.tar
+certutil -hashfile cloud-console-1.0.0.tar SHA256
+scp cloud-console-1.0.0.tar <USER>@<CONSOLE_HOST>:
+```
+
+On the console VM, compare the checksum (a damaged copy is hard to notice otherwise), then load it:
+
+```bash
+sudo dnf install -y podman openssl     # from the DVD repository
+sha256sum cloud-console-1.0.0.tar
+sudo podman load -i cloud-console-1.0.0.tar
+```
+
+## 4. Secrets and settings (on the console VM)
+
+```bash
+sudo install -d -m 700 /etc/cloud-console
+sudo install -d -m 700 -o 10001 -g 10001 /etc/cloud-console/secrets /var/lib/cloud-console
+cd /etc/cloud-console/secrets
+openssl rand -base64 32 | sudo tee app_secret >/dev/null          # encrypts VM passwords while a VM is being created
+openssl rand -base64 18 | sudo tee admin_password >/dev/null      # first admin login; you must change it
+sudo sh -c 'umask 077; cat > pve_token_secret'                    # paste the token secret, Enter, then Ctrl+D
+sudo chown 10001:10001 *; sudo chmod 400 *
+```
+
+(10001 is the user the program runs as inside the container. It isn't root on purpose.)
+
+**Proxmox's certificate authority.** The console refuses to talk to a server it can't identify. Copy the cluster's CA certificate (it's public, not a secret):
+
+```bash
+scp root@<PVE_NODE_ADDRESS>:/etc/pve/pve-root-ca.pem /tmp/ && sudo install -m 444 /tmp/pve-root-ca.pem /etc/cloud-console/secrets/pve-ca.pem
+openssl s_client -connect <PVE_NODE_ADDRESS>:8006 -CAfile /etc/cloud-console/secrets/pve-ca.pem </dev/null 2>/dev/null | grep "Verify return code"
+```
+
+Expected: `Verify return code: 0 (ok)`.
+
+**A certificate for the console itself.** Ask the data centre admin for one for `<CONSOLE_HOST>`; save it as `tls.crt` and `tls.key` in the same
+folder, with the same owner. Without HTTPS, passwords cross the campus network in readable form, so don't open the console to users without it.
+
+Copy `console/.env.example` to `/etc/cloud-console/console.env` and fill in:
+
+```ini
+PUBLIC_URL=https://<CONSOLE_HOST>
+TLS_CERT_FILE=/run/secrets/console/tls.crt
+TLS_KEY_FILE=/run/secrets/console/tls.key
+APP_SECRET_FILE=/run/secrets/console/app_secret
+BOOTSTRAP_ADMIN_PASSWORD_FILE=/run/secrets/console/admin_password
+PVE_API_URL=https://<PVE_NODE_NAME>:8006
+PVE_CA_FILE=/run/secrets/console/pve-ca.pem
+PVE_TOKEN_ID=console@pve!web
+PVE_TOKEN_SECRET_FILE=/run/secrets/console/pve_token_secret
+PVE_POOL=cloud-console
+PVE_TEMPLATE_POOL=cloud-templates
+PVE_STORAGE=vmpool
+VM_NETWORK=labnet
+```
+
+`PUBLIC_URL` must be exactly what people type, because the console refuses requests that come from any other address.
+
+## 5. Start it
+
+```bash
+sudo podman run -d --name cloud-console --restart=always \
+  --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+  --add-host <PVE_NODE_NAME>:<PVE_NODE_ADDRESS> \
+  -p 443:8443 --env-file /etc/cloud-console/console.env \
+  -v /etc/cloud-console/secrets:/run/secrets/console:ro,Z \
+  -v /var/lib/cloud-console:/data:Z \
+  cloud-console:1.0.0
+sudo podman logs cloud-console
+sudo systemctl enable podman-restart          # start it again after a reboot
+sudo firewall-cmd --permanent --add-service=https && sudo firewall-cmd --reload
+```
+
+`--read-only` and `--cap-drop ALL` mean that even if someone breaks into the program, there's little they can change. If a setting is wrong, the log names it (never its value) and the program stops.
+
+## 6. First use, in this order
+
+1. Open `https://<CONSOLE_HOST>`, log in as `admin` with the password from `admin_password`, and choose your own.
+2. `sudo rm /etc/cloud-console/secrets/admin_password`, and remove the `BOOTSTRAP_ADMIN_PASSWORD_FILE` line.
+3. Templates: approve your template. If it's refused, the page lists what to fix.
+4. Go through the [checks for the real cluster](testing.md#checks-to-do-on-the-real-cluster) with one test VM **before** adding any user.
+
+## 7. Keep it healthy
+
+**Nightly backup warning.** The cluster's 02:00 job backs up **every** VM, so it will include all student VMs, over slow storage, and
+a VM is locked while it's being backed up. Decide before opening the console: keep that, or limit the job to chosen VMs.
+
+**Back up the console** (all users, limits and VM ownership are in one file). Stopping it for a few seconds gives a clean copy; VMs keep running:
+
+```bash
+sudo podman stop cloud-console
+sudo tar czf /root/cloud-console-$(date +%F).tgz -C /var/lib cloud-console
+sudo podman start cloud-console
+```
+
+Copy the archive off the machine. Keep `app_secret` too, but somewhere else.
+
+**Update:** back up, load the new image, `sudo podman rm -f cloud-console`, and run step 5 with the new version. To go back, use the old version and the backup.
+
+**Replace the token** (if it may have leaked): `pveum user token remove console@pve web`, then repeat the token and rights commands of step 1, save the new secret, and
+`sudo podman restart cloud-console`.
+
+## 8. If something goes wrong
+
+| What you see | Likely cause | What to do |
+|---|---|---|
+| Console stops at start | A setting is missing or wrong | `podman logs` names the variable |
+| "The servers aren't answering" | Wrong node name, CA file, token, or node down | Repeat the `openssl s_client` check |
+| Login says the address is wrong | `PUBLIC_URL` differs from the browser's address | Make them equal, restart |
+| Copy fails with "command timed out" | Storage too slow | Check the 100 Mbit/s links; try again when quiet |
+| "Needs an admin" | The console couldn't prove a leftover VM is its own | Look at that VM ID in Proxmox; remove it by hand **only if** its name matches and it's in the console's number range; then press Delete in the console |
+| VM has no network address | `labnet` has no DHCP server | Expected in v1. The VM screen still works |

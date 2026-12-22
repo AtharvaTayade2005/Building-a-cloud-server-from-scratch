@@ -32,6 +32,9 @@ the cloud and networking ideas behind each step.
 
 ## Documentation
 
+**Self-service console (v1, tested only against a simulator)**: users create and use their own VMs in the browser. Code in [console/](console/)
+- [Design](docs/console/design.md), [how the code works](docs/console/how-it-works.md), [install guide](docs/console/install.md), [user guide](docs/console/user-guide.md), [what is and isn't tested](docs/console/testing.md)
+
 **Concepts (the "why")**
 - [What a cloud is, virtualization, Proxmox, cluster, Ceph](docs/concepts/01-cloud-and-proxmox.md)
 - [Networking and every IP in this lab explained](docs/concepts/02-networking-and-ips.md)

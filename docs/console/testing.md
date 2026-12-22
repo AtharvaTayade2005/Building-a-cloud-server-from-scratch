@@ -1,0 +1,55 @@
+# Testing: what is proven and what isn't
+
+**Everything here was tested against a simulator, in a container without access to the servers. That isn't proof it works on the
+real cluster.** The simulator was written from Proxmox's published source code, so where we misread that code, the simulator has the same mistake.
+
+## Run the tests
+
+```bash
+cd console && npm ci && npm run build
+npm run typecheck
+npm run test:sim        # the pretend Proxmox itself
+npm run test:server     # rules, jobs, security
+npm run test:web        # small page helpers
+npm run test:e2e        # a robot using the pages in a real browser (needs Playwright and Chromium)
+npm run check:secrets   # no addresses, tokens or keys in the files
+npm run check:bundle    # no token names or outside links in the browser files
+```
+
+`test:e2e` looks for Playwright in `/opt/node-tools`. Elsewhere, set `PLAYWRIGHT_ROOT` to a folder (ending in `/`) that has it installed.
+
+## What the tests show (against the simulator)
+
+| Promise | Test file in `console/server/test` |
+|---|---|
+| User A can't see, control, delete or open user B's VM, even with a changed ID. The answer is the same as for an ID that doesn't exist | `ownership` |
+| A screen ticket works once, briefly, and only for the same user, login and VM | `console` |
+| Disabling an account ends its page access and closes its open VM screen at once | `console`, `auth` |
+| Limits hold when requests arrive together | `quota` |
+| Unapproved or withdrawn templates, and any card on `vmbr0`, are refused | `templates`, `create`, `config` |
+| After a crash at any step, a VM is never copied twice | `recovery` |
+| Cleanup and delete touch only VMs with the console's own marker | `cleanup-guard` |
+| The Proxmox token never appears in answers, logs or the browser files | `secrets`, `check:bundle` |
+| Admin pages refuse normal users; the activity log can't be edited | `admin` |
+| Requests from other websites and unexpected fields are refused | `csrf-input` |
+
+After the server tests, the simulator's request list is checked to be sure nothing ever addressed VM 101.
+
+## Checks to do on the real cluster
+
+Do these with **one test VM**, before any user gets an account. Write the results in your progress log.
+
+| # | Do | Expect | Why it isn't certain |
+|---|---|---|---|
+| 1 | `pveum user token permissions console@pve web` | Only the four paths of the install guide | The exact path of the network right is an assumption |
+| 2 | Approve the template | Approved, or a clear list of problems | Real settings may be written differently |
+| 3 | Launch a small VM and time it | Progress moves; it ends in Running | Real log text and speed are unknown. If it takes longer than 3 hours, `CLONE_TIMEOUT_MINUTES` stops it |
+| 4 | Open its screen and log in | A picture; keys work; the cloud-init login works | Not confirmed that this Proxmox version accepts an API token for the screen. A serial display may behave differently |
+| 5 | In Proxmox, look at the VM | In the pool `cloud-console`, one card on `labnet`, right CPU, memory and disk | |
+| 6 | Shut down, start, force stop, delete | Each works; afterwards `rbd ls vmpool` shows no disk left over | |
+| 7 | Restart the console while a copy runs | The same copy continues; there is no second VM | Real interrupted tasks may report differently |
+| 8 | As a second user, open the first user's VM address | "VM not found" | |
+| 9 | Disable the test user while their screen is open | The screen closes at once | |
+| 10 | `ha-manager status` and VM 101's uptime | Unchanged | The console must never touch it |
+
+Also not tested: real load with many users, real Ceph timeouts, Podman, building on the ARM laptop, and backups running at the same moment.

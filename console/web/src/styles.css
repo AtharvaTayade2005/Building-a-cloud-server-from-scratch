@@ -64,7 +64,7 @@ input[aria-invalid] { border-color: var(--bad); }
 label select, .filters input { width: auto; }
 
 /* Frame */
-.top { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1.5rem; padding: .6rem max(1rem, calc((100vw - 70rem) / 2)); background: var(--surface); border-bottom: 1px solid var(--line); }
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1.5rem; padding: .6rem max(1rem, calc((100vw - 74rem) / 2)); background: var(--surface); border-bottom: 1px solid var(--line); }
 .top > a { text-decoration: none; }
 .brand { display: inline-flex; align-items: center; gap: .6rem; font-size: 1.25rem; color: var(--ink); }
 .top nav, .nav-admin { display: flex; flex-wrap: wrap; gap: .25rem; }
@@ -76,7 +76,7 @@ label select, .filters input { width: auto; }
 .menu { position: relative; }
 .menu summary { padding: .45rem .7rem; cursor: pointer; }
 .menu > div { position: absolute; right: 0; z-index: 1; display: grid; gap: .75rem; min-width: 15rem; padding: 1rem; background: var(--surface); border: 1px solid var(--control); border-radius: 4px; }
-main { max-width: 72rem; margin: 0 auto; padding: 2rem 1rem 4rem; }
+main { max-width: 76rem; margin: 0 auto; padding: 2rem 1rem 4rem; }
 main > section, main > .facts { margin-top: 2.5rem; }
 .title-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
 .title-state { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
@@ -131,12 +131,12 @@ a.slot-empty { color: var(--petrol); font-weight: 600; text-decoration: underlin
 
 .scroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); }
 table { width: 100%; border-collapse: collapse; }
-th, td { padding: .6rem 1rem; text-align: left; vertical-align: top; }
+th, td { padding: .6rem .75rem; text-align: left; vertical-align: top; }
 th { font-size: .9rem; color: var(--soft); font-weight: 600; white-space: nowrap; }
 tbody tr { border-top: 1px solid var(--line); }
-td.wrap { min-width: 16rem; overflow-wrap: anywhere; }
+td.wrap { min-width: 9rem; overflow-wrap: anywhere; }
 .row-actions { flex-wrap: nowrap; }
-.row-actions button { min-height: 2rem; padding: .2rem .7rem; }
+.row-actions button { min-height: 2rem; padding: .2rem .55rem; font-size: .95rem; }
 .problems { margin: .4rem 0 0; padding-left: 1.1rem; font-size: .9rem; }
 
 .alert { margin: 1rem 0; padding: .9rem 1.1rem; background: var(--surface); border: 1px solid var(--petrol); border-left-width: 6px; }
