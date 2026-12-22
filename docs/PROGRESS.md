@@ -602,3 +602,18 @@ The command ran twice. The first run made the copy; the second was refused with
 | `rbd ls vmpool` | `vm-101-disk-0`, `vm-9000-disk-0`, `vm-9001-disk-0` |
 
 Confirmed: VM 9000's shutdown finished `OK` at 14:39:11, 9 seconds before the copy started, so the copy is clean.
+
+### Step 4.3i: Remove the DVD from VM 9000. 22 Dec 2026. **Passed**
+
+Commands (pve1): `qm set 9000 --ide2 none,media=cdrom`, `qm set 9000 --boot order=scsi0`, `qm start 9000`.
+In VM 9000's console: deleted `/etc/yum.repos.d/dvd.repo` and `/mnt/dvd`, then ran `dnf clean all`.
+
+| Check | Result |
+|-------|--------|
+| `qm config 9000` | `boot: order=scsi0`; `ide2: none,media=cdrom` |
+| `ls /etc/yum.repos.d` | only Rocky's own files |
+| `sudo -l -U student` | `(ALL) ALL` |
+
+- Emptying the CD drive had put `ide2` back in the boot order, so it was set again. VM 9000 was already running at
+  that point: check with `qm pending 9000` after its next shutdown that nothing is still waiting.
+- VM 9000's clock shows US Eastern time (EST), copied from VM 101.
