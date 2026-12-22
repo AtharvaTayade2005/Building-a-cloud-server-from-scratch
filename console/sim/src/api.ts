@@ -1,0 +1,485 @@
+// The fake Proxmox API: only the calls the console makes, with the same permission checks and the same
+// awkward behaviour (errors in the HTTP status line, a half-copied VM that the token cannot see, ...).
+import { randomBytes } from 'node:crypto';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { Duplex } from 'node:stream';
+import { setTimeout as delay } from 'node:timers/promises';
+import { WebSocketServer, type WebSocket } from 'ws';
+import { bridgePath, hasPriv } from './acl.js';
+import type { Injections } from './control.js';
+import { serveRfb } from './rfb.js';
+import { BRIDGES, GIB, memoryBytes, STORAGE, type SimState, type SimVm } from './state.js';
+import type { TaskRunner } from './tasks.js';
+
+export interface LoggedRequest {
+  time: number;
+  method: string;
+  /** Path below /api2/json, without the query. */
+  path: string;
+  /** Parameter names from the query and the body. */
+  params: string[];
+  /** Every VM ID the request names. */
+  vmids: number[];
+  /** Parameter values, secrets left out. */
+  values: Record<string, string>;
+}
+
+export interface ApiDeps {
+  state: SimState;
+  injections: Injections;
+  tasks: TaskRunner;
+  requests: LoggedRequest[];
+  tokenId: string;
+  tokenSecret: string;
+  cloneMs: number;
+  otherMs: number;
+  vncTtlMs: number;
+}
+
+class ApiError extends Error {
+  constructor(readonly status: number, message: string, readonly errors: Record<string, string> = {}) {
+    super(message);
+  }
+}
+/** Thrown to cut the connection without any reply, like a network failure. */
+class DropConnection extends Error {}
+
+interface Call {
+  method: string;
+  path: string;
+  params: Map<string, string>;
+}
+
+const SECRET_PARAMS = new Set(['cipassword', 'vncticket', 'password']);
+const CLONE_PARAMS = new Set(['newid', 'name', 'description', 'pool', 'snapname', 'storage', 'format', 'full', 'target', 'bwlimit']);
+const SSH_KEY = /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-[a-z0-9-]+) [A-Za-z0-9+/]+={0,2}( .*)?$/;
+
+const badParam = (name: string, why: string) => new ApiError(400, 'Parameter verification failed.', { [name]: why });
+
+export function createApi(deps: ApiDeps) {
+  const { injections, tasks, state: state_ } = deps;
+  // `state` is replaced piece by piece on reset, so always read through the object.
+  const state = state_;
+  const vncPorts = new Map<number, { vmid: number; ticket: string; password: string; expires: number }>();
+  const screens = new Map<WebSocket, number>();
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 128 * 1024, handleProtocols: () => 'binary' });
+  let vncCounter = 0;
+
+  const requirePriv = (path: string, priv: string) => {
+    if (!hasPriv(state, path, priv)) throw new ApiError(403, `Permission check failed (${path}, ${priv})`);
+  };
+
+  const needNode = (node: string) => {
+    const n = state.nodes.get(node);
+    if (!n) throw new ApiError(500, `no such cluster node '${node}'`);
+    if (!n.online || injections.take('node_offline', { node })) throw new ApiError(595, 'No route to host');
+  };
+
+  const vmOn = (node: string, vmid: number): SimVm => {
+    const vm = state.vms.get(vmid);
+    if (!vm || vm.node !== node) {
+      throw new ApiError(500, `Configuration file 'nodes/${node}/qemu-server/${vmid}.conf' does not exist`);
+    }
+    return vm;
+  };
+
+  const notLocked = (vm: SimVm) => {
+    if (vm.lock) throw new ApiError(500, `VM is locked (${vm.lock})`);
+  };
+
+  /** Closes the screen of a VM that stopped or disappeared. */
+  const vmChanged = (vm: SimVm) => {
+    if (vm.status === 'running' && state.vms.has(vm.vmid)) return;
+    for (const [ws, vmid] of screens) if (vmid === vm.vmid) ws.close();
+  };
+
+  const newMac = () => `BC:24:11:${[...randomBytes(3)].map((b) => b.toString(16).padStart(2, '0')).join(':').toUpperCase()}`;
+
+  function clone(node: string, source: SimVm, p: Map<string, string>): string {
+    for (const key of p.keys()) if (!CLONE_PARAMS.has(key)) throw badParam(key, 'property is not defined in schema');
+    const newid = Number(p.get('newid'));
+    if (!Number.isInteger(newid) || newid < 100) throw badParam('newid', 'invalid VM ID');
+    const full = p.get('full') === '1';
+    const pool = p.get('pool');
+    const storage = p.get('storage');
+    if (!full && (storage !== undefined || p.has('format'))) throw badParam('storage', 'not allowed for linked clones');
+    if (!full && !source.template) throw badParam('full', 'linked clone needs a template');
+    requirePriv(`/vms/${source.vmid}`, 'VM.Clone');
+    requirePriv(pool ? `/pool/${pool}` : `/vms/${newid}`, 'VM.Allocate');
+    requirePriv(`/storage/${storage ?? STORAGE}`, 'Datastore.AllocateSpace');
+    for (const [key, value] of Object.entries(source.config)) {
+      const bridge = /^net\d+$/.test(key) ? /bridge=([^,]+)/.exec(String(value))?.[1] : undefined;
+      if (bridge) requirePriv(bridgePath(bridge), 'SDN.Use');
+    }
+    const target = p.get('target') ?? node;
+    needNode(target);
+    const existing = state.vms.get(newid);
+    if (existing) throw new ApiError(500, `unable to create VM ${newid} - VM ${newid} already exists on node '${existing.node}'`);
+
+    const has = (kind: Parameters<Injections['take']>[0]) => injections.take(kind, { vmid: newid }) !== undefined;
+    const fail = has('storage_lock_timeout')
+      ? `clone failed: cfs-lock 'storage-${STORAGE}' error: 'storage-${STORAGE}'-locked command timed out - aborting`
+      : has('clone_fail_clean') ? 'clone failed: copy failed: I/O error' : undefined;
+    const partial = fail === undefined && has('clone_partial');
+    const partialManaged = fail === undefined && !partial && has('clone_partial_managed');
+    const extraNet = has('add_net_after_clone');
+
+    // As in Proxmox: the ID is taken at once, but the VM is in no pool until the copy has finished.
+    const vm: SimVm = { vmid: newid, node: target, status: 'stopped', template: false, lock: 'clone', config: {} };
+    state.vms.set(newid, vm);
+    const writeConfig = () => {
+      const config = { ...source.config };
+      for (const [key, value] of Object.entries(config)) {
+        config[key] = String(value).replace(new RegExp(`(base|vm)-${source.vmid}-`), `vm-${newid}-`);
+        if (/^net\d+$/.test(key)) config[key] = String(value).replace(/virtio=[0-9A-F:]+/i, `virtio=${newMac()}`);
+        if (typeof value === 'number') config[key] = value;
+      }
+      config['name'] = p.get('name') ?? `VM ${newid}`;
+      const description = p.get('description');
+      if (description !== undefined) config['description'] = `${description}\n`;
+      vm.config = config;
+    };
+    const addToPool = () => {
+      delete vm.lock;
+      if (pool) vm.pool = pool;
+      if (extraNet) vm.config['net1'] = `virtio=${newMac()},bridge=vmbr0`;
+    };
+
+    return tasks.start(node, 'qmclone', String(source.vmid), deps.tokenId, {
+      durationMs: deps.cloneMs,
+      fail: partial || partialManaged ? 'clone failed: unexpected status' : fail,
+      onStep(fraction) {
+        if (fraction === 0.6) writeConfig();
+        return `transferred ${(32 * fraction).toFixed(1)} GiB of 32.0 GiB (${(100 * fraction).toFixed(2)}%)`;
+      },
+      onOk() {
+        writeConfig();
+        addToPool();
+      },
+      onFail() {
+        if (partial) writeConfig();
+        else if (partialManaged) {
+          writeConfig();
+          addToPool();
+        } else if (state.vms.get(newid) === vm) state.vms.delete(newid);
+      },
+    });
+  }
+
+  function setConfig(vm: SimVm, p: Map<string, string>): null {
+    const perm = (priv: string) => requirePriv(`/vms/${vm.vmid}`, priv);
+    const updates: Record<string, string | number> = {};
+    for (const [key, value] of p) {
+      if (key === 'cores' || key === 'sockets' || key === 'memory') {
+        perm(key === 'memory' ? 'VM.Config.Memory' : 'VM.Config.CPU');
+        const n = Number(value);
+        if (!Number.isInteger(n) || n < 1) throw badParam(key, 'invalid number');
+        updates[key] = n;
+      } else if (/^net\d+$/.test(key)) {
+        perm('VM.Config.Network');
+        const bridge = /bridge=([^,]+)/.exec(value)?.[1];
+        if (!bridge || !BRIDGES.includes(bridge)) throw badParam(key, 'no such bridge');
+        requirePriv(bridgePath(bridge), 'SDN.Use');
+        updates[key] = /^virtio(,|$)/.test(value) ? value.replace(/^virtio/, `virtio=${newMac()}`) : value;
+      } else if (key === 'ciuser' || key === 'cipassword' || /^ipconfig\d+$/.test(key)) {
+        perm('VM.Config.Cloudinit');
+        updates[key] = value;
+      } else if (key === 'sshkeys') {
+        perm('VM.Config.Cloudinit');
+        // Proxmox's "urlencoded" format: the value must still be encoded after the form body was decoded.
+        if (!/^[-%a-zA-Z0-9_.!~*'()]*$/.test(value)) throw badParam(key, 'invalid format - value is not urlencoded');
+        let decoded: string;
+        try {
+          decoded = decodeURIComponent(value);
+        } catch {
+          throw badParam(key, 'invalid urlencoded string');
+        }
+        const lines = decoded.split('\n').filter((l) => l.trim() !== '');
+        if (lines.length === 0 || !lines.every((l) => SSH_KEY.test(l.trim()))) throw badParam(key, 'invalid SSH public key');
+        updates[key] = value;
+      } else if (key === 'name' || key === 'description' || key === 'agent') {
+        perm('VM.Config.Options');
+        updates[key] = value;
+      } else if (key === 'boot') {
+        perm('VM.Config.Disk');
+        updates[key] = value;
+      } else {
+        throw badParam(key, 'property is not defined in schema and the schema does not allow additional properties');
+      }
+    }
+    notLocked(vm);
+    if (injections.take('configure_fail', { vmid: vm.vmid })) throw new ApiError(500, 'unable to write VM config: cluster not ready - no quorum?');
+    Object.assign(vm.config, updates);
+    return null;
+  }
+
+  function resize(vm: SimVm, p: Map<string, string>): string {
+    requirePriv(`/vms/${vm.vmid}`, 'VM.Config.Disk');
+    notLocked(vm);
+    const disk = p.get('disk') ?? '';
+    const current = String(vm.config[disk] ?? '');
+    const size = /size=(\d+)G/.exec(current);
+    if (!size) throw badParam('disk', `disk '${disk}' does not exist`);
+    const wanted = /^(\+?)(\d+)G$/.exec(p.get('size') ?? '');
+    if (!wanted) throw badParam('size', 'invalid size');
+    const next = wanted[1] ? Number(size[1]) + Number(wanted[2]) : Number(wanted[2]);
+    if (next < Number(size[1])) throw new ApiError(500, 'shrinking disks is not supported');
+    const fail = injections.take('resize_fail', { vmid: vm.vmid }) ? "resize failed: rbd error: (28) No space left on device" : undefined;
+    return tasks.start(vm.node, 'resize', String(vm.vmid), deps.tokenId, {
+      durationMs: deps.otherMs,
+      fail,
+      onOk: () => (vm.config[disk] = current.replace(/size=\d+G/, `size=${next}G`)),
+    });
+  }
+
+  function power(vm: SimVm, action: 'start' | 'shutdown' | 'stop'): string {
+    requirePriv(`/vms/${vm.vmid}`, 'VM.PowerMgmt');
+    notLocked(vm);
+    if (vm.template) throw new ApiError(500, "you can't start a VM if it's a template");
+    if (action === 'start' && vm.status === 'running') throw new ApiError(500, `VM ${vm.vmid} already running`);
+    let fail: string | undefined;
+    if (action === 'start' && injections.take('start_fail', { vmid: vm.vmid })) fail = 'start failed: QEMU exited with code 1';
+    if (action === 'shutdown' && injections.take('shutdown_timeout', { vmid: vm.vmid })) fail = 'VM quit/powerdown failed - got timeout';
+    return tasks.start(vm.node, `qm${action}`, String(vm.vmid), deps.tokenId, {
+      durationMs: deps.otherMs,
+      fail,
+      onOk() {
+        vm.status = action === 'start' ? 'running' : 'stopped';
+        vmChanged(vm);
+      },
+    });
+  }
+
+  function destroy(vm: SimVm): string {
+    requirePriv(`/vms/${vm.vmid}`, 'VM.Allocate');
+    notLocked(vm);
+    if (vm.status === 'running') throw new ApiError(500, `VM ${vm.vmid} is running - destroy failed`);
+    const fail = injections.take('delete_fail', { vmid: vm.vmid }) ? 'rbd error: image is still being used' : undefined;
+    return tasks.start(vm.node, 'qmdestroy', String(vm.vmid), deps.tokenId, {
+      durationMs: deps.otherMs,
+      fail,
+      onOk() {
+        state.vms.delete(vm.vmid);
+        vmChanged(vm);
+      },
+    });
+  }
+
+  function vncProxy(vm: SimVm) {
+    requirePriv(`/vms/${vm.vmid}`, 'VM.Console');
+    if (vm.status !== 'running') throw new ApiError(500, `VM ${vm.vmid} not running`);
+    vncCounter += 1;
+    const port = 5900 + (vncCounter % 100);
+    const password = randomBytes(6).toString('base64url');
+    // With generate-password Proxmox puts the password in front of the ticket.
+    const ticket = `${password}:PVEVNC:${Date.now().toString(16).toUpperCase()}::${randomBytes(48).toString('base64')}`;
+    vncPorts.set(port, { vmid: vm.vmid, ticket, password, expires: Date.now() + deps.vncTtlMs });
+    return { port: String(port), ticket, password, user: deps.tokenId };
+  }
+
+  function listResources() {
+    const out = [];
+    for (const vm of state.vms.values()) {
+      if (!hasPriv(state, `/vms/${vm.vmid}`, 'VM.Audit')) continue;
+      const online = state.nodes.get(vm.node)?.online ?? false;
+      out.push({
+        id: `qemu/${vm.vmid}`,
+        type: 'qemu',
+        vmid: vm.vmid,
+        node: vm.node,
+        name: String(vm.config['name'] ?? `VM ${vm.vmid}`),
+        status: online ? vm.status : 'unknown',
+        template: vm.template ? 1 : 0,
+        maxmem: memoryBytes(vm),
+        maxdisk: 32 * GIB,
+        ...(vm.lock ? { lock: vm.lock } : {}),
+        ...(vm.pool && hasPriv(state, `/pool/${vm.pool}`, 'Pool.Audit') ? { pool: vm.pool } : {}),
+      });
+    }
+    return out;
+  }
+
+  function route(call: Call): unknown {
+    const { method, path, params } = call;
+    let m: RegExpExecArray | null;
+    if (method === 'GET' && path === '/cluster/resources') return listResources();
+    if (method === 'GET' && path === '/nodes') {
+      return [...state.nodes].map(([node, n]) => ({ node, status: n.online ? 'online' : 'offline' }));
+    }
+    if (method === 'GET' && path === '/cluster/nextid') {
+      const vmid = Number(params.get('vmid'));
+      if (state.vms.has(vmid)) throw badParam('vmid', `VM ${vmid} already exists`);
+      return String(vmid);
+    }
+    if ((m = /^\/nodes\/([^/]+)\/tasks$/.exec(path)) && method === 'GET') {
+      const node = m[1] as string;
+      needNode(node);
+      const type = params.get('typefilter');
+      return [...tasks.tasks.values()]
+        .filter((t) => t.node === node && t.user === deps.tokenId && (!type || t.type === type))
+        .reverse()
+        .slice(0, Number(params.get('limit') ?? 50))
+        .map((t) => ({ upid: t.upid, node: t.node, type: t.type, id: t.id, user: t.user, starttime: t.starttime }));
+    }
+    if ((m = /^\/nodes\/([^/]+)\/tasks\/([^/]+)(\/status|\/log)?$/.exec(path))) {
+      const node = m[1] as string;
+      needNode(node);
+      const task = tasks.tasks.get(decodeURIComponent(m[2] as string));
+      if (!task || task.node !== node) throw new ApiError(400, 'no such task');
+      if (method === 'DELETE' && !m[3]) return tasks.abort(task.upid), null;
+      if (method === 'GET' && m[3] === '/status') {
+        return {
+          upid: task.upid,
+          node,
+          type: task.type,
+          id: task.id,
+          status: task.running ? 'running' : 'stopped',
+          ...(task.exitstatus ? { exitstatus: task.exitstatus } : {}),
+        };
+      }
+      if (method === 'GET' && m[3] === '/log') {
+        const start = Number(params.get('start') ?? 0);
+        const limit = Number(params.get('limit') ?? 50);
+        return task.log.slice(start, start + limit).map((t, i) => ({ n: start + i + 1, t }));
+      }
+    }
+    if ((m = /^\/nodes\/([^/]+)\/qemu\/(\d+)(\/.*)?$/.exec(path))) {
+      const node = m[1] as string;
+      const vmid = Number(m[2]);
+      const sub = m[3] ?? '';
+      needNode(node);
+      // Proxmox checks the permission first, so an unknown or foreign ID gives 403, not "not found".
+      requirePriv(`/vms/${vmid}`, sub === '/clone' ? 'VM.Clone' : 'VM.Audit');
+      const vm = vmOn(node, vmid);
+      if (method === 'GET' && sub === '/config') {
+        return {
+          ...vm.config,
+          ...(vm.config['cipassword'] !== undefined ? { cipassword: '**********' } : {}),
+          ...(vm.template ? { template: 1 } : {}),
+          ...(vm.lock ? { lock: vm.lock } : {}),
+          digest: '0'.repeat(40),
+        };
+      }
+      if (method === 'PUT' && sub === '/config') return setConfig(vm, params);
+      if (method === 'PUT' && sub === '/resize') return resize(vm, params);
+      if (method === 'POST' && sub === '/clone') return clone(node, vm, params);
+      if (method === 'DELETE' && sub === '') return destroy(vm);
+      if (method === 'POST' && sub === '/status/start') return power(vm, 'start');
+      if (method === 'POST' && sub === '/status/shutdown') return power(vm, 'shutdown');
+      if (method === 'POST' && sub === '/status/stop') return power(vm, 'stop');
+      if (method === 'POST' && sub === '/vncproxy') return vncProxy(vm);
+    }
+    throw new ApiError(501, `Method '${method} ${path}' not implemented`);
+  }
+
+  const authorized = (req: IncomingMessage) => req.headers.authorization === `PVEAPIToken=${deps.tokenId}=${deps.tokenSecret}`;
+
+  function record(call: Call): void {
+    const vmids = new Set<number>();
+    const inPath = /\/qemu\/(\d+)/.exec(call.path);
+    if (inPath) vmids.add(Number(inPath[1]));
+    for (const key of ['vmid', 'newid']) if (call.params.has(key)) vmids.add(Number(call.params.get(key)));
+    deps.requests.push({
+      time: Date.now(),
+      method: call.method,
+      path: call.path,
+      params: [...call.params.keys()],
+      vmids: [...vmids],
+      values: Object.fromEntries([...call.params].filter(([k]) => !SECRET_PARAMS.has(k))),
+    });
+    if (deps.requests.length > 20000) deps.requests.splice(0, 10000);
+  }
+
+  async function readCall(req: IncomingMessage): Promise<Call> {
+    const url = new URL(req.url ?? '/', 'http://sim');
+    const params = new Map<string, string>(url.searchParams);
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of req) {
+      size += (chunk as Buffer).length;
+      if (size > 1 << 20) throw new ApiError(413, 'request too large');
+      chunks.push(chunk as Buffer);
+    }
+    for (const [k, v] of new URLSearchParams(Buffer.concat(chunks).toString())) params.set(k, v);
+    return { method: req.method ?? 'GET', path: url.pathname.replace(/^\/api2\/json/, ''), params };
+  }
+
+  async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const reply = (status: number, message: string, body: unknown) => {
+      if (res.destroyed) return;
+      const text = JSON.stringify(body);
+      // Proxmox puts the error text in the status line, which must be a single line of plain characters.
+      res.writeHead(status, message.replace(/[^\x20-\x7e]/g, ' '), {
+        'content-type': 'application/json',
+        'content-length': Buffer.byteLength(text),
+        connection: 'close',
+      });
+      res.end(text);
+    };
+    try {
+      const call = await readCall(req);
+      record(call);
+      const vmid = Number(/\/qemu\/(\d+)/.exec(call.path)?.[1] ?? call.params.get('newid'));
+      if (injections.take('api_down', { path: call.path })) throw new DropConnection();
+      const hold = injections.take('hold', { path: call.path, vmid });
+      if (hold) {
+        await delay(hold.ms ?? 1000);
+        // The caller gave up while we were waiting: nothing happens.
+        if (req.socket.destroyed) return;
+      }
+      if (!authorized(req)) throw new ApiError(401, 'No ticket or invalid token');
+      const isClone = call.method === 'POST' && call.path.endsWith('/clone');
+      const newid = Number(call.params.get('newid'));
+      if (isClone && injections.take('clone_reply_lost_not_started', { vmid: newid })) throw new DropConnection();
+      const lost = isClone && injections.take('clone_reply_lost_started', { vmid: newid }) !== undefined;
+      const data = route(call);
+      if (lost) throw new DropConnection();
+      const slow = injections.take('slow', { path: call.path, vmid });
+      if (slow) await delay(slow.ms ?? 1000);
+      reply(200, 'OK', { data });
+    } catch (err) {
+      if (err instanceof DropConnection) return void req.socket.destroy();
+      if (err instanceof ApiError) return reply(err.status, err.message, { data: null, errors: err.errors });
+      reply(500, 'simulator error', { data: null, errors: {} });
+      console.error(err);
+    }
+  }
+
+  /** GET .../vncwebsocket: the VM's screen. */
+  function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void {
+    const refuse = (status: number, message: string) => {
+      socket.end(`HTTP/1.1 ${status} ${message}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+    };
+    socket.on('error', () => socket.destroy());
+    const url = new URL(req.url ?? '/', 'http://sim');
+    const m = /^\/api2\/json\/nodes\/([^/]+)\/qemu\/(\d+)\/vncwebsocket$/.exec(url.pathname);
+    if (!m) return refuse(404, 'Not Found');
+    const vmid = Number(m[2]);
+    record({ method: 'GET', path: url.pathname.replace(/^\/api2\/json/, ''), params: new Map(url.searchParams) });
+    if (!authorized(req)) return refuse(401, 'No ticket or invalid token');
+    if (!hasPriv(state, `/vms/${vmid}`, 'VM.Console')) return refuse(403, 'Permission check failed');
+    const port = Number(url.searchParams.get('port'));
+    const entry = vncPorts.get(port);
+    if (!entry || entry.vmid !== vmid || entry.ticket !== url.searchParams.get('vncticket')) return refuse(401, 'permission denied - invalid vnc ticket');
+    vncPorts.delete(port); // one use only
+    if (entry.expires < Date.now()) return refuse(500, 'connection timed out');
+    const vm = state.vms.get(vmid);
+    if (!vm || vm.node !== m[1] || vm.status !== 'running') return refuse(500, `VM ${vmid} not running`);
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      screens.set(ws, vmid);
+      ws.on('close', () => screens.delete(ws));
+      serveRfb(ws, entry.password, String(vm.config['name'] ?? vmid));
+    });
+  }
+
+  return {
+    handle,
+    upgrade,
+    vmChanged,
+    closeScreens() {
+      for (const ws of screens.keys()) ws.terminate();
+      screens.clear();
+      vncPorts.clear();
+    },
+  };
+}

@@ -1,0 +1,34 @@
+// Runs the simulator on its own:  node dist/cli.js --token-file /tmp/token [--clone-ms 3000 | --realistic]
+// Prints one JSON line with the addresses. The token secret goes to the file only, never to the screen.
+import { writeFileSync } from 'node:fs';
+import { parseArgs } from 'node:util';
+import { startSim } from './index.js';
+
+const { values } = parseArgs({
+  options: {
+    port: { type: 'string', default: '8006' },
+    'control-port': { type: 'string', default: '8007' },
+    'token-file': { type: 'string' },
+    'clone-ms': { type: 'string' },
+    realistic: { type: 'boolean', default: false },
+  },
+});
+
+if (!values['token-file']) {
+  console.error('Usage: sim --token-file <path> [--port 8006] [--control-port 8007] [--clone-ms N | --realistic]');
+  process.exit(2);
+}
+
+const cloneMs = values['clone-ms'] !== undefined ? Number(values['clone-ms']) : values.realistic ? 60_000 : 3000;
+const sim = await startSim({
+  apiPort: Number(values.port),
+  controlPort: Number(values['control-port']),
+  cloneMs,
+  otherMs: values.realistic ? 2000 : 300,
+});
+writeFileSync(values['token-file'], `${sim.tokenSecret}\n`, { mode: 0o600 });
+console.log(JSON.stringify({ apiUrl: sim.apiUrl, controlUrl: sim.controlUrl, tokenId: sim.tokenId }));
+
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(signal, () => void sim.stop().then(() => process.exit(0)));
+}
