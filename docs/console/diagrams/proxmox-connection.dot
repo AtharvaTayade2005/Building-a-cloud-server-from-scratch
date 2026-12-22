@@ -1,0 +1,25 @@
+digraph {
+  label="Lab Cloud console and the Proxmox web UI: two doors to the same servers\n(state on 22 Dec 2026)\n "; labelloc=t; fontsize=17; fontname="Helvetica-Bold";
+  rankdir=TB; bgcolor=white; nodesep=0.45; ranksep=0.6; size="8.2,20"; pad=0.2;
+  node [shape=box, style="rounded,filled", fontname=Helvetica, fontsize=13, color="#4a616b", fillcolor="#eef3f5", margin="0.2,0.12"];
+  edge [fontname=Helvetica, fontsize=11.5, color="#4a616b", fontcolor="#33474f"];
+
+  admin [label="You, the cluster admin\n(browser)"];
+  user  [label="Students and lab users\n(browser)"];
+
+  pveui [label="Proxmox web UI\nmade by Proxmox, runs on every node\n\nControls everything: nodes, storage,\nnetworks, all VMs including 101", fillcolor="#e3f3e9", color="#17703f"];
+  console [label="Lab Cloud console\nour software, one container\n\nChecks each request: who are you, is this\nVM yours, are you within your limits?\nHolds the Proxmox token; browsers never see it", fillcolor="#e1eff3", color="#0b5f73"];
+
+  sim [label="Proxmox simulator\na stand-in we wrote for testing", fillcolor="#fff6e5", color="#8a4f00"];
+  api [label="Proxmox VE API\nthe one entrance to the real cluster", fillcolor="#e3f3e9", color="#17703f", penwidth=2];
+
+  subgraph cluster_real { label="Real cluster"; labeljust=l; style="rounded,dashed"; color="#6f868f"; fontname="Helvetica-Bold"; fontsize=13;
+    api; hw [label="pve1, pve3, pve4\nVMs  |  Ceph disks (vmpool)  |  lab network (labnet)"]; }
+
+  admin -> pveui [label="  logs in as root"];
+  user -> console [label="  logs in with a console account"];
+  pveui -> api [label="works today  ", color="#17703f", fontcolor="#17703f", penwidth=2.2];
+  console -> api [label="  NOT CONNECTED YET\l  built, never tried on the real cluster\l", style=dashed, color="#a8231b", fontcolor="#a8231b", penwidth=2.4];
+  console -> sim [label="  works: every test\l  ran against this\l", color="#8a4f00", fontcolor="#8a4f00", penwidth=2.2];
+  api -> hw [label="  carries out the work"];
+}
