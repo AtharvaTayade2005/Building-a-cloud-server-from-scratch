@@ -479,3 +479,17 @@ Command (approved, pve1): `qm set 9000 --ide2 cephfs:iso/Rocky-10.3-x86_64-dvd1.
 
 The copied boot order tried the CD drive first. It's now the disk only, so the DVD can't start the Rocky
 installer by accident.
+
+### Step 4.3b: Start VM 9000 and identify it. 22 Dec 2026. **Passed**
+
+`qm start 9000` on pve1, then read-only commands in VM 9000's console:
+
+| Check | Result |
+|-------|--------|
+| Boot and root login | normal; it booted from its disk, not the installer |
+| `ip -br link` | the MAC of `ens18` matches VM 9000's `net0`, not VM 101's |
+| `ip -br a` | `ens18` has the hand-set address copied from VM 101 (on `labnet` only) |
+| `nmcli con show` | the connection is named `ens18` |
+| `lsblk` | `sda` 32G (LVM root 26.8G, swap 3.2G); `sr0` 10.1G is the DVD |
+
+The copy still calls itself `rocky-vm`, the same as VM 101. Next: clear the address and rename it.
