@@ -1,6 +1,7 @@
 // Runs the simulator on its own:  node dist/cli.js --token-file /tmp/token [--clone-ms 3000 | --realistic]
 // Prints one JSON line with the addresses. The token secret goes to the file only, never to the screen.
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { parseArgs } from 'node:util';
 import { startSim } from './index.js';
 
@@ -26,6 +27,7 @@ const sim = await startSim({
   cloneMs,
   otherMs: values.realistic ? 2000 : 300,
 });
+mkdirSync(dirname(values['token-file']), { recursive: true });
 writeFileSync(values['token-file'], `${sim.tokenSecret}\n`, { mode: 0o600 });
 console.log(JSON.stringify({ apiUrl: sim.apiUrl, controlUrl: sim.controlUrl, tokenId: sim.tokenId }));
 

@@ -20,7 +20,7 @@
     "check:secrets": "node scripts/check-secrets.mjs",
     "check:bundle": "node scripts/check-bundle.mjs",
     "demo": "node scripts/demo.mjs",
-    "dev:sim": "node sim/dist/cli.js --token-file sim-token",
+    "dev:sim": "node sim/dist/cli.js --token-file secrets/sim-token",
     "dev": "node scripts/demo.mjs"
   },
   "devDependencies": {
