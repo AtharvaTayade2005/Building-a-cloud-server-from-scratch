@@ -555,3 +555,20 @@ Command (approved, pve1): `qm set 9000 --agent enabled=1`, then a full shutdown 
 | `qm status 9000` after the shutdown | `stopped`: the copy shuts down cleanly |
 | `qm pending 9000` after the start | `cur agent: enabled=1` |
 | `qm agent 9000 ping` | `QEMU guest agent is not running` just after the start, then OK on the second try |
+
+### Step 4.3g: Remove the author's personal account from VM 9000. 22 Dec 2026. **Passed**
+
+The copy contained the author's own account from VM 101, with admin rights (`wheel`). Left in the template, the
+account and its password hash would have been in every student VM.
+
+Command (explicit approval, VM 9000's console): `userdel -r <account>`. Its home folder held only shell
+settings and history.
+
+| Check | Result |
+|-------|--------|
+| Users with ID 1000 or higher | only the system user `nobody` |
+| `ls /home` | empty |
+
+VM 101 still has the original account.
+To do before templating: make sure no old password hash remains in `/etc/shadow` or its backup `/etc/shadow-`
+(root's included), and clear the shell history and logs.
