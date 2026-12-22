@@ -1,15 +1,13 @@
-import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { createServer, type RequestListener, type Server } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ProxmoxClient, PveError, PveUnreachable, type ClientOptions } from '../src/proxmox/client.js';
 import { encodeSshKeys, findDisks, parseNet, taskSucceeded } from '../src/proxmox/parse.js';
-import { Stack, waitFor } from './helpers.js';
+import { makeCerts, Stack, waitFor } from './helpers.js';
 
 const servers: Server[] = [];
 async function fake(handler: RequestListener, tls?: { cert: Buffer; key: Buffer }): Promise<URL> {
@@ -119,17 +117,9 @@ describe('errors and retries', () => {
 
 describe('TLS', () => {
   let dir: string;
-  const openssl = (...args: string[]) => execFileSync('openssl', args, { cwd: dir, stdio: 'pipe' });
-  const makeCa = (name: string) =>
-    openssl('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', `/CN=${name}`, '-keyout', `${name}.key`, '-out', `${name}.pem`);
 
   beforeAll(() => {
-    dir = mkdtempSync(join(tmpdir(), 'console-tls-'));
-    makeCa('ca');
-    makeCa('other');
-    openssl('req', '-newkey', 'rsa:2048', '-nodes', '-subj', '/CN=pve', '-keyout', 'server.key', '-out', 'server.csr');
-    writeFileSync(join(dir, 'ext'), 'subjectAltName=IP:127.0.0.1\nbasicConstraints=CA:FALSE\n');
-    openssl('x509', '-req', '-in', 'server.csr', '-CA', 'ca.pem', '-CAkey', 'ca.key', '-CAcreateserial', '-days', '1', '-extfile', 'ext', '-out', 'server.pem');
+    dir = makeCerts();
   });
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 

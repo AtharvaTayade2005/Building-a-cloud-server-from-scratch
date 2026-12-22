@@ -5,10 +5,10 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { bridgePath, hasPriv } from './acl.js';
+import { bridgePath, hasPriv, permissionsOf } from './acl.js';
 import type { Injections } from './control.js';
 import { serveRfb } from './rfb.js';
-import { BRIDGES, GIB, listedStatus, memoryBytes, setStatus, STORAGE, type SimState, type SimVm } from './state.js';
+import { BRIDGES, GIB, listedStatus, memoryBytes, POOL, setStatus, STORAGE, TEMPLATE_POOL, type SimState, type SimVm } from './state.js';
 import type { TaskRunner } from './tasks.js';
 
 export interface LoggedRequest {
@@ -301,10 +301,50 @@ export function createApi(deps: ApiDeps) {
     return out;
   }
 
+  /** One line per storage and online node, only for storages the token has a right on. */
+  function listStorages() {
+    const out = [];
+    for (const [storage, s] of state.storages) {
+      const path = `/storage/${storage}`;
+      if (!['Datastore.Audit', 'Datastore.AllocateSpace'].some((priv) => hasPriv(state, path, priv))) continue;
+      for (const [node, n] of state.nodes) {
+        out.push({
+          id: `storage/${node}/${storage}`,
+          type: 'storage',
+          storage,
+          node,
+          status: n.online ? s.status : 'unknown',
+          content: s.content,
+          disk: s.used,
+          maxdisk: s.total,
+          shared: s.shared ? 1 : 0,
+        });
+      }
+    }
+    return out;
+  }
+
+  /** Like Proxmox, networks the token may neither use nor see are left out, not refused. */
+  function listBridges() {
+    return BRIDGES.filter((b) => ['SDN.Use', 'SDN.Audit'].some((priv) => hasPriv(state, bridgePath(b), priv))).map((iface) => ({
+      iface,
+      type: iface.startsWith('vmbr') ? 'bridge' : 'vnet',
+    }));
+  }
+
   function route(call: Call): unknown {
     const { method, path, params } = call;
     let m: RegExpExecArray | null;
-    if (method === 'GET' && path === '/cluster/resources') return listResources();
+    if (method === 'GET' && path === '/version') return { version: state.version, release: state.version.replace(/\.\d+$/, '') };
+    if (method === 'GET' && path === '/access/permissions') return permissionsOf(state);
+    if (method === 'GET' && path === '/pools') {
+      return [POOL, TEMPLATE_POOL].filter((p) => hasPriv(state, `/pool/${p}`, 'Pool.Audit')).map((poolid) => ({ poolid }));
+    }
+    if (method === 'GET' && path === '/cluster/resources') return params.get('type') === 'storage' ? listStorages() : listResources();
+    if ((m = /^\/nodes\/([^/]+)\/network$/.exec(path)) && method === 'GET') {
+      needNode(m[1] as string);
+      return listBridges();
+    }
     if (method === 'GET' && path === '/nodes') {
       return [...state.nodes].map(([node, n]) => ({ node, status: n.online ? 'online' : 'offline' }));
     }

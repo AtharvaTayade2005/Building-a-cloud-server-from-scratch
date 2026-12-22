@@ -3,6 +3,7 @@
 import http from 'node:http';
 import https from 'node:https';
 import WebSocket from 'ws';
+import type { Config } from '../config.js';
 import { redact } from '../security/redact.js';
 import type { ManagedVm } from './guard.js';
 import type { ClusterVm, VmConfig } from './types.js';
@@ -19,9 +20,30 @@ export class PveError extends Error {
 
 /** No usable answer. `maybeSent` says whether Proxmox may have received (and acted on) the request. */
 export class PveUnreachable extends Error {
-  constructor(message: string, readonly maybeSent: boolean) {
+  /** `code` is Node's error code (ECONNREFUSED, ERR_TLS_CERT_ALTNAME_INVALID, ...), if there was one. */
+  constructor(message: string, readonly maybeSent: boolean, readonly code?: string) {
     super(message);
   }
+}
+
+export interface StorageInfo {
+  storage: string;
+  node?: string;
+  status: string;
+  content: string[];
+  /** Bytes. */
+  used: number;
+  total: number;
+  shared: boolean;
+}
+
+/** The one way to make a client from the settings, so the server and preflight behave the same. */
+export function clientFor(config: Config): ProxmoxClient {
+  return new ProxmoxClient({
+    baseUrl: config.pveApiUrl, ca: config.pveCa, tokenId: config.pveTokenId, tokenSecret: config.pveTokenSecret,
+    timeoutMs: config.timing.requestTimeoutMs, pool: config.pvePool, storage: config.pveStorage, cloneMode: config.cloneMode,
+    vmidMin: config.vmidMin, vmidMax: config.vmidMax,
+  });
 }
 
 export interface CloneArgs {
@@ -92,14 +114,15 @@ export class ProxmoxClient {
         },
       });
       this.open.add(req);
-      const timer = setTimeout(() => req.destroy(new Error('timed out')), this.opts.timeoutMs);
+      const timer = setTimeout(() => req.destroy(Object.assign(new Error('timed out'), { code: 'ETIMEDOUT' })), this.opts.timeoutMs);
       const done = () => {
         clearTimeout(timer);
         this.open.delete(req);
       };
       const fail = (err: Error) => {
         done();
-        reject(new PveUnreachable(this.clean(`cannot reach Proxmox: ${err.message}`), connected));
+        const { code } = err as NodeJS.ErrnoException;
+        reject(new PveUnreachable(this.clean(`cannot reach Proxmox: ${err.message}`), connected, code));
       };
       req.on('socket', (socket) => socket.once(url.protocol === 'https:' ? 'secureConnect' : 'connect', () => (connected = true)));
       req.on('error', fail);
@@ -146,6 +169,52 @@ export class ProxmoxClient {
   close(): void {
     this.closed = true;
     for (const req of this.open) req.destroy(new Error('the console is shutting down'));
+  }
+
+  async version(): Promise<{ version: string }> {
+    const data = (await this.get('/version')) as { version?: unknown } | null;
+    return { version: String(data?.version ?? '') };
+  }
+
+  /** The token's own rights: path, then privilege, then 1 if it also applies below that path. */
+  async permissions(): Promise<Record<string, Record<string, number>>> {
+    return (await this.get('/access/permissions')) as Record<string, Record<string, number>>;
+  }
+
+  /** Only the pools the token may see. */
+  async listPools(): Promise<string[]> {
+    return ((await this.get('/pools')) as { poolid: string }[]).map((p) => p.poolid);
+  }
+
+  /** One entry per storage and node; only storages the token has a right on. */
+  async listStorages(): Promise<StorageInfo[]> {
+    const data = (await this.get('/cluster/resources', { type: 'storage' })) as {
+      type: string;
+      storage: string;
+      node?: string;
+      status?: string;
+      content?: string;
+      disk?: number;
+      maxdisk?: number;
+      shared?: number;
+    }[];
+    return data
+      .filter((s) => s.type === 'storage')
+      .map((s) => ({
+        storage: s.storage,
+        node: s.node,
+        status: s.status ?? 'unknown',
+        content: (s.content ?? '').split(','),
+        used: s.disk ?? 0,
+        total: s.maxdisk ?? 0,
+        shared: Boolean(s.shared),
+      }));
+  }
+
+  /** Bridges and SDN networks of a node that the token may see. */
+  async listBridges(node: string): Promise<string[]> {
+    const data = (await this.get(`/nodes/${enc(node)}/network`, { type: 'any_bridge' })) as { iface: string }[];
+    return data.map((n) => n.iface);
   }
 
   async listVms(): Promise<ClusterVm[]> {

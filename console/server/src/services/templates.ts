@@ -1,6 +1,7 @@
 // Which Proxmox templates users may launch. A template is checked when an admin approves it AND again just
 // before it is copied, because it can be changed in Proxmox at any time.
 import type { AdminTemplate } from '../api-types.js';
+import type { Config } from '../config.js';
 import type { Context } from '../context.js';
 import { addAudit } from '../db/audit.js';
 import { approveTemplate, findTemplateByVmid, listTemplates, withdrawTemplate } from '../db/templates.js';
@@ -16,31 +17,35 @@ export interface Inspection {
   minDiskGb: number | null;
 }
 
+/** What is wrong with a template, if anything. Looks at nothing but its arguments. */
+export function inspectTemplate(config: Config, vm: ClusterVm, c: VmConfig): Inspection {
+  const problems: string[] = [];
+  if (!vm.template) problems.push('It is not a template.');
+  if (vm.pool !== config.pveTemplatePool) problems.push(`It is not in the pool "${config.pveTemplatePool}".`);
+  if (config.protectedVmids.has(vm.vmid)) problems.push('This VM number is protected.');
+  const nets = listNets(c);
+  if (nets.length === 0) problems.push('It has no network card.');
+  for (const n of nets) {
+    if (n.bridge !== config.vmNetwork) problems.push(`${n.name} is on "${n.bridge ?? 'no network'}", not on "${config.vmNetwork}".`);
+  }
+  if (!findDisks(c).some((d) => d.isCloudInit)) problems.push('It has no cloud-init drive.');
+  const disks = dataDisks(c);
+  const disk = disks.length === 1 ? disks[0] : undefined;
+  if (!disk) problems.push(`It must have exactly one data disk (it has ${disks.length}).`);
+  else {
+    if (disk.storage !== config.pveStorage) problems.push(`Its disk is not on the storage "${config.pveStorage}".`);
+    if (disk.sizeGb <= 0) problems.push('The size of its disk cannot be read.');
+    const order = /order=([^,]*)/.exec(String(c['boot'] ?? ''))?.[1]?.split(';') ?? [];
+    if (!order.includes(disk.name)) problems.push('The boot order does not include its disk.');
+  }
+  return { problems, bootDisk: disk?.name ?? null, minDiskGb: disk && disk.sizeGb > 0 ? Math.ceil(disk.sizeGb) : null };
+}
+
 export class TemplateService {
   constructor(private readonly ctx: Context) {}
 
   inspect(vm: ClusterVm, c: VmConfig): Inspection {
-    const { config } = this.ctx;
-    const problems: string[] = [];
-    if (!vm.template) problems.push('It is not a template.');
-    if (vm.pool !== config.pveTemplatePool) problems.push(`It is not in the pool "${config.pveTemplatePool}".`);
-    if (config.protectedVmids.has(vm.vmid)) problems.push('This VM number is protected.');
-    const nets = listNets(c);
-    if (nets.length === 0) problems.push('It has no network card.');
-    for (const n of nets) {
-      if (n.bridge !== config.vmNetwork) problems.push(`${n.name} is on "${n.bridge ?? 'no network'}", not on "${config.vmNetwork}".`);
-    }
-    if (!findDisks(c).some((d) => d.isCloudInit)) problems.push('It has no cloud-init drive.');
-    const disks = dataDisks(c);
-    const disk = disks.length === 1 ? disks[0] : undefined;
-    if (!disk) problems.push(`It must have exactly one data disk (it has ${disks.length}).`);
-    else {
-      if (disk.storage !== config.pveStorage) problems.push(`Its disk is not on the storage "${config.pveStorage}".`);
-      if (disk.sizeGb <= 0) problems.push('The size of its disk cannot be read.');
-      const order = /order=([^,]*)/.exec(String(c['boot'] ?? ''))?.[1]?.split(';') ?? [];
-      if (!order.includes(disk.name)) problems.push('The boot order does not include its disk.');
-    }
-    return { problems, bootDisk: disk?.name ?? null, minDiskGb: disk && disk.sizeGb > 0 ? Math.ceil(disk.sizeGb) : null };
+    return inspectTemplate(this.ctx.config, vm, c);
   }
 
   /** Looks the VM up and inspects its current configuration. null if the token cannot see it. */

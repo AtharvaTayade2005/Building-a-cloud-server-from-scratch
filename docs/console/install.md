@@ -3,6 +3,8 @@
 > **Not run on the real cluster yet.** The console was tested only against a simulator. The Proxmox commands below come from
 > reading Proxmox's source code and documentation. Run them one at a time, compare the output, and stop if something differs.
 
+To first try the connection from the laptop, without a console VM, follow [connect.md](connect.md).
+
 Placeholders look like `<THIS>`. Don't write real addresses, tokens or passwords into this repository.
 
 | Placeholder | Meaning | Who decides |
@@ -66,7 +68,12 @@ done
 pveum user token permissions console@pve web
 ```
 
-Expected: only the four paths above. There must be **nothing** for `/`, `/vms`, `/vms/101`, `/nodes` or `vmbr0`.
+Expected: the four paths above. Once the two pools hold VMs, lines like `/vms/<number>` for those VMs may appear too.
+There must be **nothing** for `/`, `/vms`, `/vms/101`, `/nodes` or `vmbr0`.
+
+The console has a command that checks all of this for you, without changing anything (*preflight*): step 6 of [connect.md](connect.md#6-run-the-check-preflight)
+on the laptop, or step 5 below on the console VM. Features that are being added (such as snapshots) will need a few more rights;
+this step will list them when they exist. Nothing to do now.
 
 **Undo:** `pveum user delete console@pve` removes the user, its token and its rights. Then `pveum role delete <name>` and `pveum pool delete <name>` (a pool must be empty).
 
@@ -181,6 +188,19 @@ VM_NETWORK=labnet
 
 ## 5. Start it
 
+**First, the preflight check.** It runs the program once, only reads from Proxmox, and removes the container again:
+
+```bash
+sudo podman run --rm --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+  --add-host <PVE_NODE_NAME>:<PVE_NODE_ADDRESS> \
+  --env-file /etc/cloud-console/console.env \
+  -v /etc/cloud-console/secrets:/run/secrets/console:ro,Z \
+  cloud-console:1.0.0 node server/dist/preflight.js
+```
+
+Expected: lines starting with `PASS` or `WARN`, and `Result: 0 problems, ...`. What each `FAIL` means is in [connect.md, step 6](connect.md#6-run-the-check-preflight).
+Fix them, then start the console:
+
 ```bash
 sudo podman run -d --name cloud-console --restart=always \
   --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
@@ -236,7 +256,7 @@ Copy the archive off the machine. Keep `app_secret` too, but somewhere else.
 | What you see | Likely cause | What to do |
 |---|---|---|
 | Console stops at start | A setting is missing or wrong | `podman logs` names the variable |
-| "The servers aren't answering" | Wrong node name, CA file, token, or node down | Repeat the `openssl s_client` check |
+| "The servers aren't answering" | Wrong node name, CA file, token, or node down | Run the preflight check of step 5; it says which |
 | Login says the address is wrong | `PUBLIC_URL` differs from the browser's address | Make them equal in `console.env`, then make the container again (section 7) |
 | Copy fails with "command timed out" | Storage too slow | Check the 100 Mbit/s links; try again when quiet |
 | "Needs an admin" | The console couldn't prove a leftover VM is its own | Look at that VM ID in Proxmox; remove it by hand **only if** its name matches and it's in the console's number range; then press Delete in the console |

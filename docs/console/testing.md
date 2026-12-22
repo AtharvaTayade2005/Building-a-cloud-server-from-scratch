@@ -32,6 +32,10 @@ npm run check:bundle    # no token names or outside links in the browser files
 | The Proxmox token never appears in answers, logs or the browser files | `secrets`, `check:bundle` |
 | Admin pages refuse normal users; the activity log can't be edited | `admin` |
 | Requests from other websites and unexpected fields are refused | `csrf-input` |
+| The preflight check names missing, extra and dangerous rights, explains connection errors, only reads, and prints no secret | `preflight` |
+| The laptop setup script writes settings the console accepts, and refuses git folders and non-empty folders | `setup-local` |
+
+The pretend Proxmox has its own tests in `console/sim/test`.
 
 After the server tests, the simulator's request list is checked to be sure nothing ever addressed VM 101.
 
@@ -41,7 +45,8 @@ Do these with **one test VM**, before any user gets an account. Write the result
 
 | # | Do | Expect | Why it isn't certain |
 |---|---|---|---|
-| 1 | `pveum user token permissions console@pve web` | Only the four paths of the install guide | The exact path of the network right is an assumption |
+| 0 | The preflight check ([connect.md, step 6](connect.md#6-run-the-check-preflight)) | No `FAIL` | It was only run against the simulator. In particular: the certificate check by the node's address, how Proxmox reports the rights, and that it lists `labnet` and the storage's content as expected |
+| 1 | `pveum user token permissions console@pve web` | The four paths of the install guide, plus at most the VMs in the two pools | The exact path of the network right is an assumption |
 | 2 | Approve the template | Approved, or a clear list of problems | Real settings may be written differently |
 | 3 | Launch a small VM and time it | Progress moves; it ends in Running | Real log text and speed are unknown. If it takes longer than 3 hours, `CLONE_TIMEOUT_MINUTES` stops it |
 | 4 | Open its screen and log in | A picture; keys work; the cloud-init login works | Not confirmed that this Proxmox version accepts an API token for the screen. A serial display may behave differently |
@@ -54,4 +59,4 @@ Do these with **one test VM**, before any user gets an account. Write the result
 | 11 | Disable the test user while their screen is open | The screen closes at once | |
 | 12 | `ha-manager status` and VM 101's uptime | Unchanged | The console must never touch it |
 
-Also not tested: real load with many users, real Ceph timeouts, Podman, building on the ARM laptop, and backups running at the same moment.
+Also not tested: real load with many users, real Ceph timeouts, Podman, installing and building on the Windows ARM laptop, and backups running at the same moment.

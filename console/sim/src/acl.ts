@@ -1,27 +1,41 @@
-// What the console's API token may do (design.md section 6, plus Pool.Audit on the template pool).
+// Who may do what. The rights are data (state.acl), so tests can take them away or add some.
 // Worked out again for every request, because a VM's rights come from the pool it is in *right now*.
-import { POOL, STORAGE, TEMPLATE_POOL, type SimState } from './state.js';
+import type { SimAcl, SimState } from './state.js';
 
-const CONSOLE_POOL_PRIVS = [
-  'VM.Allocate', 'VM.Audit', 'VM.PowerMgmt', 'VM.Console', 'VM.Config.CPU', 'VM.Config.Memory',
-  'VM.Config.Network', 'VM.Config.Cloudinit', 'VM.Config.Disk', 'VM.Config.Options', 'Pool.Audit',
-];
-const TEMPLATE_POOL_PRIVS = ['VM.Audit', 'VM.Clone', 'Pool.Audit'];
-
-const ACL: Record<string, readonly string[]> = {
-  [`/pool/${POOL}`]: CONSOLE_POOL_PRIVS,
-  [`/pool/${TEMPLATE_POOL}`]: TEMPLATE_POOL_PRIVS,
-  [`/storage/${STORAGE}`]: ['Datastore.AllocateSpace', 'Datastore.Audit'],
-  '/sdn/zones/pilot/labnet': ['SDN.Use'],
-};
-
-export function hasPriv(state: SimState, path: string, priv: string): boolean {
-  const vmMatch = /^\/vms\/(\d+)$/.exec(path);
-  if (vmMatch) {
-    const pool = state.vms.get(Number(vmMatch[1]))?.pool;
-    return pool !== undefined && (ACL[`/pool/${pool}`]?.includes(priv) ?? false);
+/** The entry on the path itself, or else the nearest one above it that is passed down. */
+function entryFor(state: SimState, path: string): SimAcl | undefined {
+  const own = state.acl.get(path);
+  if (own) return own;
+  for (let at = path; at !== '/'; ) {
+    at = at.slice(0, at.lastIndexOf('/')) || '/';
+    const above = state.acl.get(at);
+    if (above?.propagate) return above;
   }
-  return ACL[path]?.includes(priv) ?? false;
+  return undefined;
+}
+
+/** Every privilege on a path, with 1 if it is passed down. A VM also gets its pool's rights. */
+function privsOn(state: SimState, path: string): Record<string, number> {
+  const vm = /^\/vms\/(\d+)$/.exec(path);
+  const pool = vm ? state.vms.get(Number(vm[1]))?.pool : undefined;
+  const entries = [entryFor(state, path), pool === undefined ? undefined : entryFor(state, `/pool/${pool}`)];
+  const out: Record<string, number> = {};
+  for (const entry of entries) for (const priv of entry?.privs ?? []) out[priv] = entry?.propagate ? 1 : 0;
+  return out;
+}
+
+export const hasPriv = (state: SimState, path: string, priv: string): boolean => priv in privsOn(state, path);
+
+/** What GET /access/permissions answers: the usual top paths, every path with rights and every pool member. */
+export function permissionsOf(state: SimState): Record<string, Record<string, number>> {
+  const members = [...state.vms.values()].filter((v) => v.pool !== undefined).map((v) => `/vms/${v.vmid}`);
+  const paths = new Set(['/', '/access', '/access/groups', '/nodes', '/pool', '/sdn', '/storage', '/vms', ...state.acl.keys(), ...members]);
+  const out: Record<string, Record<string, number>> = {};
+  for (const path of paths) {
+    const privs = privsOn(state, path);
+    if (Object.keys(privs).length > 0) out[path] = privs;
+  }
+  return out;
 }
 
 /** The permission path of a network bridge. Only labnet is an SDN network the token may use. */

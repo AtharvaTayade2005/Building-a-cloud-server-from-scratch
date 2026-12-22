@@ -13,14 +13,34 @@ export interface SimVm {
   config: Record<string, string | number>;
 }
 
+/** Rights given to the token on one path. `propagate`: they also apply below it. */
+export interface SimAcl {
+  privs: string[];
+  propagate: boolean;
+}
+
+export interface SimStorage {
+  /** What it may hold, as Proxmox writes it: "images,rootdir". */
+  content: string;
+  status: 'available' | 'unknown';
+  shared: boolean;
+  /** Bytes. */
+  used: number;
+  total: number;
+}
+
 export interface SimState {
+  version: string;
   nodes: Map<string, { online: boolean }>;
   vms: Map<number, SimVm>;
+  acl: Map<string, SimAcl>;
+  storages: Map<string, SimStorage>;
 }
 
 export const POOL = 'console';
 export const TEMPLATE_POOL = 'templates';
 export const STORAGE = 'vmpool';
+export const BACKUP_STORAGE = 'cephfs';
 export const BRIDGES = ['vmbr0', 'labnet'];
 
 const GIB = 1024 ** 3;
@@ -41,7 +61,26 @@ function templateVm(vmid: number, name: string, extra: Record<string, string>, c
   return { vmid, node: 'pve1', status: 'stopped', template: true, pool: TEMPLATE_POOL, config };
 }
 
-export function initialState(): SimState {
+const CONSOLE_POOL_PRIVS = [
+  'VM.Allocate', 'VM.Audit', 'VM.PowerMgmt', 'VM.Console', 'VM.Config.CPU', 'VM.Config.Memory',
+  'VM.Config.Network', 'VM.Config.Cloudinit', 'VM.Config.Disk', 'VM.Config.Options', 'Pool.Audit',
+  // For features that are being added.
+  'VM.Snapshot', 'VM.GuestAgent.Audit', 'VM.Backup',
+];
+
+/** What the console's API token may do (design.md section 6). `audit` adds the optional Sys.Audit. */
+function initialAcl(audit: boolean): Map<string, SimAcl> {
+  const give = (privs: string[], propagate = true): SimAcl => ({ privs: [...privs], propagate });
+  return new Map([
+    [`/pool/${POOL}`, give(CONSOLE_POOL_PRIVS)],
+    [`/pool/${TEMPLATE_POOL}`, give(['VM.Audit', 'VM.Clone', 'Pool.Audit'])],
+    [`/storage/${STORAGE}`, give(['Datastore.AllocateSpace', 'Datastore.Audit'])],
+    ['/sdn/zones/pilot/labnet', give(['SDN.Use'])],
+    ...(audit ? ([['/nodes', give(['Sys.Audit'])], ['/', give(['Sys.Audit'], false)]] as [string, SimAcl][]) : []),
+  ]);
+}
+
+export function initialState(audit = false): SimState {
   const vms: SimVm[] = [
     // The real test VM. The console has no rights on it and must never try.
     {
@@ -56,8 +95,14 @@ export function initialState(): SimState {
     templateVm(9002, 'no-cloudinit-template', {}, false),
   ];
   return {
+    version: '9.3.1',
     nodes: new Map(['pve1', 'pve3', 'pve4'].map((n) => [n, { online: true }])),
     vms: new Map(vms.map((v) => [v.vmid, v])),
+    acl: initialAcl(audit),
+    storages: new Map([
+      [STORAGE, { content: 'images,rootdir', status: 'available', shared: true, used: 200 * GIB, total: 10_000 * GIB }],
+      [BACKUP_STORAGE, { content: 'backup,iso,vztmpl', status: 'available', shared: true, used: 200 * GIB, total: 10_000 * GIB }],
+    ]),
   };
 }
 

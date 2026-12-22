@@ -157,6 +157,15 @@ because Proxmox only allows what both have:
 This is the second wall: even if the console had a bug, the token has no rights on VM 101 (not in either pool) or on `vmbr0`.
 Consequence: a template must have its network card on `labnet`, because Proxmox checks the network when copying.
 
+**Preflight** (`server/dist/preflight.js`) compares this table with what Proxmox reports (`GET /access/permissions`), and checks the
+address, certificate, pools, storage, network, template and VM numbers. It sends only reading requests, never opens the database and prints
+no secret. It does not try the VM screen: that needs a running VM, so the first check by hand is to open one.
+
+**Running on the laptop** uses the same program with plain Node at `http://127.0.0.1:8080`. It listens on that address only, so passwords
+never cross the network unencrypted. The connection to Proxmox is checked against the CA file there too.
+
+The setting `PVE_BACKUP_STORAGE` is accepted and checked by preflight, but not used yet: backups are being added.
+
 ## 7. Known limits of v1
 
 - `labnet` has no DHCP server or internet route yet, so VMs get no address unless one is added. `VM_IPCONFIG` is empty by default; set `ip=dhcp` later. The VM screen works without a network.

@@ -16,7 +16,7 @@ import { openDb } from './db/open.js';
 import { countUsers, insertUser } from './db/users.js';
 import { AppError, ERROR_MESSAGES, type ErrorCode } from './errors.js';
 import { JobRunner } from './jobs/runner.js';
-import { ProxmoxClient, PveError, PveUnreachable } from './proxmox/client.js';
+import { clientFor, PveError, PveUnreachable } from './proxmox/client.js';
 import { adminRoutes } from './routes/admin.js';
 import { authRoutes } from './routes/auth.js';
 import { miscRoutes } from './routes/misc.js';
@@ -80,11 +80,7 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
     throw err;
   }
 
-  const client = new ProxmoxClient({
-    baseUrl: config.pveApiUrl, ca: config.pveCa, tokenId: config.pveTokenId, tokenSecret: config.pveTokenSecret,
-    timeoutMs: config.timing.requestTimeoutMs, pool: config.pvePool, storage: config.pveStorage, cloneMode: config.cloneMode,
-    vmidMin: config.vmidMin, vmidMax: config.vmidMax,
-  });
+  const client = clientFor(config);
   const hub = new ConsoleHub();
   let runner: JobRunner | undefined;
   const ctx: Context = { config, db, client, hub, now, log, wake: () => runner?.wake() };

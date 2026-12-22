@@ -1,7 +1,8 @@
 // Starts a simulator and a console on random ports with a throw-away database, and gives tests small
 // clients that keep their cookies like a browser does.
+import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startSim, type Sim, type SimOptions } from '@console/sim';
@@ -250,6 +251,24 @@ export class Stack {
     await this.sim.stop();
     rmSync(this.dir, { recursive: true, force: true });
   }
+}
+
+/**
+ * A throw-away folder made with OpenSSL: two CAs ("ca" and "other") and two server certificates signed by
+ * "ca", "server" for 127.0.0.1 and "misnamed" for another name. The caller removes the folder.
+ */
+export function makeCerts(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'console-tls-'));
+  const openssl = (...args: string[]) => execFileSync('openssl', args, { cwd: dir, stdio: 'pipe' });
+  for (const name of ['ca', 'other']) {
+    openssl('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', `/CN=${name}`, '-keyout', `${name}.key`, '-out', `${name}.pem`);
+  }
+  for (const [name, san] of [['server', 'IP:127.0.0.1'], ['misnamed', 'DNS:other.invalid']] as const) {
+    openssl('req', '-newkey', 'rsa:2048', '-nodes', '-subj', '/CN=pve', '-keyout', `${name}.key`, '-out', `${name}.csr`);
+    writeFileSync(join(dir, `${name}.ext`), `subjectAltName=${san}\nbasicConstraints=CA:FALSE\n`);
+    openssl('x509', '-req', '-in', `${name}.csr`, '-CA', 'ca.pem', '-CAkey', 'ca.key', '-CAcreateserial', '-days', '1', '-extfile', `${name}.ext`, '-out', `${name}.pem`);
+  }
+  return dir;
 }
 
 const stacks: Stack[] = [];

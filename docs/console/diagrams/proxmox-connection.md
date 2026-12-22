@@ -4,6 +4,8 @@
 
 **What it shows.** The Proxmox web UI and our console are two separate doors to the same Proxmox API. The
 Proxmox web UI works today. Our console has only been connected to the simulator (state on 22 Dec 2026).
+The way to make the real connection is written down in [connect.md](../connect.md), with a read-only check command (preflight). Neither
+has been run against the real cluster.
 
 **Why this type.** A top-to-bottom graph (GraphViz) shows two paths meeting at one API. A sequence diagram would show
 the order of messages, but not what is connected and what isn't.
@@ -15,4 +17,4 @@ never been tried on the real cluster. The labels say the same, so the colours ar
 
 **To change it,** edit `proxmox-connection.dot` and render it with GraphViz:
 `dot -Tsvg proxmox-connection.dot -o proxmox-connection.svg`, and the same with `-Tpng`.
-When the console is connected, update the red arrow.
+The red arrow stays until a preflight run on the real cluster passes.

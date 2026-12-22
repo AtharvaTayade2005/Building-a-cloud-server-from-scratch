@@ -72,17 +72,21 @@ export interface SimControl {
   migrate(vmid: number, node: string): void;
   /** Changes a VM behind the console's back. A missing VM is created outside every pool. */
   patch(vmid: number, p: VmPatch): void;
+  /** Replaces the token's rights on one path; null removes them. */
+  setAcl(path: string, privs: string[] | null, propagate?: boolean): void;
 }
 
-export function createControl(state: SimState, injections: Injections, statusLagMs: number, onReset: () => void, onChange: (vm: SimVm) => void): SimControl {
+export function createControl(state: SimState, injections: Injections, statusLagMs: number, audit: boolean, onReset: () => void, onChange: (vm: SimVm) => void): SimControl {
   return {
     inject: (i) => injections.add(i),
     reset() {
       onReset();
       injections.clear();
-      const fresh = initialState();
-      state.nodes = fresh.nodes;
-      state.vms = fresh.vms;
+      Object.assign(state, initialState(audit));
+    },
+    setAcl(path, privs, propagate = true) {
+      if (privs === null) state.acl.delete(path);
+      else state.acl.set(path, { privs: [...privs], propagate });
     },
     migrate(vmid, node) {
       const vm = state.vms.get(vmid);

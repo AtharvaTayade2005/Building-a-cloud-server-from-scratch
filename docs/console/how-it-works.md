@@ -23,6 +23,12 @@ node scripts/demo.mjs
 
 It prints an address and the first admin password.
 
+## Check a real connection
+
+`server/src/preflight.ts` is a second, small program next to the server. It reads the same settings, makes the same Proxmox client
+(`clientFor` in `proxmox/client.ts`) and runs the checks in `services/preflight.ts`. How to use it: [connect.md](connect.md).
+`scripts/setup-local.mjs` writes its settings on a laptop.
+
 ## What happens when you press "Launch VM"
 
 1. **Browser** (`web/src/pages/Launch.tsx`) sends the choices to `POST /api/vms`. It never sends a network or a Proxmox VM ID.

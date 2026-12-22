@@ -35,6 +35,8 @@ export interface Config {
   pvePool: string;
   pveTemplatePool: string;
   pveStorage: string;
+  /** Where backups go. Unset means backups are off. */
+  pveBackupStorage?: string;
   vmNetwork: string;
   vmIpconfig: string;
   vmidMin: number;
@@ -147,6 +149,9 @@ export function loadConfig(env: NodeJS.ProcessEnv, readFile: (p: string) => stri
   const pveTemplatePool = required('PVE_TEMPLATE_POOL');
   if (pvePool && pvePool === pveTemplatePool) bad('PVE_TEMPLATE_POOL', 'must differ from PVE_POOL');
 
+  const pveBackupStorage = text('PVE_BACKUP_STORAGE') || undefined;
+  if (pveBackupStorage && !/^[a-z][a-z0-9._-]*$/i.test(pveBackupStorage)) bad('PVE_BACKUP_STORAGE', 'is not a valid storage name');
+
   const vmNetwork = text('VM_NETWORK', 'labnet');
   if (/^vmbr/i.test(vmNetwork)) bad('VM_NETWORK', 'must not be a vmbr bridge: student VMs stay off the management network');
   else if (!/^[a-z][a-z0-9]{0,7}$/i.test(vmNetwork)) bad('VM_NETWORK', 'is not a valid network name');
@@ -196,6 +201,7 @@ export function loadConfig(env: NodeJS.ProcessEnv, readFile: (p: string) => stri
     pvePool,
     pveTemplatePool,
     pveStorage: text('PVE_STORAGE', 'vmpool'),
+    pveBackupStorage,
     vmNetwork,
     vmIpconfig,
     vmidMin,
