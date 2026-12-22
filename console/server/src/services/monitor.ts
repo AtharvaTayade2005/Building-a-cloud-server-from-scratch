@@ -37,6 +37,7 @@ export class Monitor {
       this.reachable = true;
       this.lastContactAt = now();
       for (const row of rows()) {
+        if (this.stopped) return;
         if (before.get(row.id) !== row.updated_at) continue; // changed meanwhile; look again next time
         const real = vms.get(row.vmid);
         if (!real) {
@@ -47,10 +48,21 @@ export class Monitor {
           continue;
         }
         if (row.error_code === 'NOT_FOUND_IN_PROXMOX') db.prepare('UPDATE vms SET error_code = NULL WHERE id = ?').run(row.id);
-        if ((real.status === 'running' || real.status === 'stopped') && real.status !== row.state) {
-          db.prepare(`UPDATE vms SET state = ?, updated_at = ? WHERE id = ? AND ${IDLE}`).run(real.status, now(), row.id);
-          if (real.status === 'stopped') hub.closeByVm(row.id);
+        if ((real.status !== 'running' && real.status !== 'stopped') || real.status === row.state) continue;
+        // The list can be seconds old, so a difference is only a hint. Ask the VM's node before believing it.
+        let status: string;
+        try {
+          status = (await client.getStatus(real.node, real.vmid)).status;
+        } catch {
+          continue; // moved or node busy: look again next time
         }
+        if (this.stopped) return;
+        if ((status !== 'running' && status !== 'stopped') || status === row.state) continue;
+        // A job may have touched the row while we were asking.
+        const changed = db
+          .prepare(`UPDATE vms SET state = ?, updated_at = ? WHERE id = ? AND updated_at = ? AND ${IDLE}`)
+          .run(status, now(), row.id, row.updated_at).changes;
+        if (changed && status === 'stopped') hub.closeByVm(row.id);
       }
     } catch (err) {
       if (this.stopped) return;

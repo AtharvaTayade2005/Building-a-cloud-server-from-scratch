@@ -164,6 +164,15 @@ export class ProxmoxClient {
       }));
   }
 
+  /**
+   * One VM's status and lock, asked from its node: always current. The status in listVms() can be about
+   * 10 seconds old, so nothing may be decided from it.
+   */
+  async getStatus(node: string, vmid: number): Promise<{ status: string; lock?: string }> {
+    const data = (await this.get(`/nodes/${enc(node)}/qemu/${vmid}/status/current`)) as { status: string; lock?: string };
+    return { status: data.status, lock: data.lock };
+  }
+
   async listNodes(): Promise<{ node: string; online: boolean }[]> {
     const data = (await this.get('/nodes')) as { node: string; status: string }[];
     return data.map((n) => ({ node: n.node, online: n.status === 'online' }));

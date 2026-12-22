@@ -1,5 +1,6 @@
 // Starts a local demo: the Proxmox simulator plus the console, with throw-away data and new secrets.
-// Build first (npm run build). Then:  node scripts/demo.mjs [--clone-ms 3000] [--port 8080]
+// Build first (npm run build). Then:  node scripts/demo.mjs [--clone-ms 3000] [--status-lag-ms 2000] [--port 8080]
+// Like real Proxmox, the simulator's cluster-wide list shows running/stopped a little late.
 // Prints ONE JSON line: {"url","adminUser","adminPassword","controlUrl"}. Ctrl+C or SIGTERM stops both.
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -11,7 +12,13 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-const { values } = parseArgs({ options: { 'clone-ms': { type: 'string', default: '3000' }, port: { type: 'string', default: '0' } } });
+const { values } = parseArgs({
+  options: {
+    'clone-ms': { type: 'string', default: '3000' },
+    'status-lag-ms': { type: 'string', default: '2000' },
+    port: { type: 'string', default: '0' },
+  },
+});
 const simCli = fileURLToPath(new URL('../sim/dist/cli.js', import.meta.url));
 const serverMain = fileURLToPath(new URL('../server/dist/main.js', import.meta.url));
 for (const file of [simCli, serverMain]) {
@@ -74,7 +81,7 @@ const freePort = () =>
 
 const tokenFile = join(dir, 'token');
 const sim = await start(
-  [simCli, '--port', '0', '--control-port', '0', '--token-file', tokenFile, '--clone-ms', values['clone-ms']],
+  [simCli, '--port', '0', '--control-port', '0', '--token-file', tokenFile, '--clone-ms', values['clone-ms'], '--status-lag-ms', values['status-lag-ms']],
   process.env,
   (line) => (line.startsWith('{') ? JSON.parse(line) : null),
 );

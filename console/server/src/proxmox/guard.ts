@@ -45,5 +45,7 @@ export async function assertManaged(deps: GuardDeps, vmRowId: number): Promise<M
   if (vm.template) throw new GuardError('IS_TEMPLATE');
   const description = String((await client.getConfig(vm.node, vm.vmid))['description'] ?? '');
   if (description.split('\n')[0]?.trim() !== markerFor(row.public_id)) throw new GuardError('NO_MARKER');
-  return { vmid: vm.vmid, node: vm.node, status: vm.status === 'running' ? 'running' : 'stopped', lock: vm.lock } as ManagedVm;
+  // The list above finds the VM; its status may be seconds old, so ask the node itself, last of all.
+  const now = await client.getStatus(vm.node, vm.vmid);
+  return { vmid: vm.vmid, node: vm.node, status: now.status === 'running' ? 'running' : 'stopped', lock: now.lock } as ManagedVm;
 }

@@ -118,6 +118,18 @@ describe('errors and validation', () => {
     expect(JSON.stringify(sim.requests)).not.toContain('pw-for-test');
   });
 
+  it('lets the cluster-wide list lag behind the real status, like Proxmox', async () => {
+    await sim.stop();
+    sim = await startSim({ cloneMs: 20, otherMs: 5, statusLagMs: 150 });
+    await finished((await clone(5000)).data);
+    await finished((await call('POST', '/nodes/pve1/qemu/5000/status/start')).data);
+    const listed = async () => ((await call('GET', '/cluster/resources?type=vm')).data as { vmid: number; status: string }[]).find((v) => v.vmid === 5000)?.status;
+    expect((await call('GET', '/nodes/pve1/qemu/5000/status/current')).data.status).toBe('running');
+    expect(await listed()).toBe('stopped');
+    await new Promise((r) => setTimeout(r, 200));
+    expect(await listed()).toBe('running');
+  });
+
   it('can be driven through the control port', async () => {
     const post = (path: string, body: unknown) =>
       fetch(`${sim.controlUrl}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });

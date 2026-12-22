@@ -5,6 +5,8 @@ export interface SimVm {
   node: string;
   status: 'running' | 'stopped';
   template: boolean;
+  /** What the cluster-wide list still shows after a change (see setStatus). */
+  listed?: { status: 'running' | 'stopped'; until: number };
   pool?: string;
   /** While set (for example "clone" or "backup") Proxmox refuses changes. */
   lock?: string;
@@ -58,6 +60,20 @@ export function initialState(): SimState {
     vms: new Map(vms.map((v) => [v.vmid, v])),
   };
 }
+
+/**
+ * Real Proxmox builds the cluster-wide list from status reports sent about every 10 seconds, so it lags
+ * behind. The status of one VM (status/current) is always up to date.
+ */
+export function setStatus(vm: SimVm, status: SimVm['status'], lagMs: number): void {
+  if (status !== vm.status && lagMs > 0) {
+    const stillOld = vm.listed && vm.listed.until > Date.now() ? vm.listed.status : vm.status;
+    vm.listed = { status: stillOld, until: Date.now() + lagMs };
+  }
+  vm.status = status;
+}
+
+export const listedStatus = (vm: SimVm) => (vm.listed && vm.listed.until > Date.now() ? vm.listed.status : vm.status);
 
 export function memoryBytes(vm: SimVm): number {
   return Number(vm.config['memory'] ?? 512) * 1024 * 1024;

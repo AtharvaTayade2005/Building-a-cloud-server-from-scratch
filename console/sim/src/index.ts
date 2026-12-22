@@ -21,6 +21,8 @@ export interface SimOptions {
   controlPort: number;
   /** How long a screen port waits for a connection (Proxmox: 10 s). */
   vncTtlMs: number;
+  /** How long the cluster-wide list keeps showing an old running/stopped status (Proxmox: about 10 s). */
+  statusLagMs: number;
 }
 
 export interface Sim {
@@ -50,15 +52,15 @@ function close(server: Server): Promise<void> {
 }
 
 export async function startSim(opts: Partial<SimOptions> = {}): Promise<Sim> {
-  const o: SimOptions = { cloneMs: 200, otherMs: 20, apiPort: 0, controlPort: 0, vncTtlMs: 10_000, ...opts };
+  const o: SimOptions = { cloneMs: 200, otherMs: 20, apiPort: 0, controlPort: 0, vncTtlMs: 10_000, statusLagMs: 0, ...opts };
   const state = initialState();
   const injections = new Injections();
   const tasks = new TaskRunner();
   const requests: LoggedRequest[] = [];
   const tokenId = 'console@pve!sim';
   const tokenSecret = randomUUID();
-  const api = createApi({ state, injections, tasks, requests, tokenId, tokenSecret, cloneMs: o.cloneMs, otherMs: o.otherMs, vncTtlMs: o.vncTtlMs });
-  const control = createControl(state, injections, () => {
+  const api = createApi({ state, injections, tasks, requests, tokenId, tokenSecret, cloneMs: o.cloneMs, otherMs: o.otherMs, vncTtlMs: o.vncTtlMs, statusLagMs: o.statusLagMs });
+  const control = createControl(state, injections, o.statusLagMs, () => {
     tasks.clear();
     api.closeScreens();
     requests.length = 0;

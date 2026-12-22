@@ -8,7 +8,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { bridgePath, hasPriv } from './acl.js';
 import type { Injections } from './control.js';
 import { serveRfb } from './rfb.js';
-import { BRIDGES, GIB, memoryBytes, STORAGE, type SimState, type SimVm } from './state.js';
+import { BRIDGES, GIB, listedStatus, memoryBytes, setStatus, STORAGE, type SimState, type SimVm } from './state.js';
 import type { TaskRunner } from './tasks.js';
 
 export interface LoggedRequest {
@@ -34,6 +34,7 @@ export interface ApiDeps {
   cloneMs: number;
   otherMs: number;
   vncTtlMs: number;
+  statusLagMs: number;
 }
 
 class ApiError extends Error {
@@ -234,17 +235,17 @@ export function createApi(deps: ApiDeps) {
 
   function power(vm: SimVm, action: 'start' | 'shutdown' | 'stop'): string {
     requirePriv(`/vms/${vm.vmid}`, 'VM.PowerMgmt');
-    notLocked(vm);
     if (vm.template) throw new ApiError(500, "you can't start a VM if it's a template");
     if (action === 'start' && vm.status === 'running') throw new ApiError(500, `VM ${vm.vmid} already running`);
-    let fail: string | undefined;
+    // As in Proxmox: a lock is noticed by the task itself, not by the request that starts it.
+    let fail = vm.lock ? `VM is locked (${vm.lock})` : undefined;
     if (action === 'start' && injections.take('start_fail', { vmid: vm.vmid })) fail = 'start failed: QEMU exited with code 1';
     if (action === 'shutdown' && injections.take('shutdown_timeout', { vmid: vm.vmid })) fail = 'VM quit/powerdown failed - got timeout';
     return tasks.start(vm.node, `qm${action}`, String(vm.vmid), deps.tokenId, {
       durationMs: deps.otherMs,
       fail,
       onOk() {
-        vm.status = action === 'start' ? 'running' : 'stopped';
+        setStatus(vm, action === 'start' ? 'running' : 'stopped', deps.statusLagMs);
         vmChanged(vm);
       },
     });
@@ -252,9 +253,10 @@ export function createApi(deps: ApiDeps) {
 
   function destroy(vm: SimVm): string {
     requirePriv(`/vms/${vm.vmid}`, 'VM.Allocate');
-    notLocked(vm);
     if (vm.status === 'running') throw new ApiError(500, `VM ${vm.vmid} is running - destroy failed`);
-    const fail = injections.take('delete_fail', { vmid: vm.vmid }) ? 'rbd error: image is still being used' : undefined;
+    const fail = vm.lock
+      ? `VM is locked (${vm.lock})`
+      : injections.take('delete_fail', { vmid: vm.vmid }) ? 'rbd error: image is still being used' : undefined;
     return tasks.start(vm.node, 'qmdestroy', String(vm.vmid), deps.tokenId, {
       durationMs: deps.otherMs,
       fail,
@@ -288,7 +290,7 @@ export function createApi(deps: ApiDeps) {
         vmid: vm.vmid,
         node: vm.node,
         name: String(vm.config['name'] ?? `VM ${vm.vmid}`),
-        status: online ? vm.status : 'unknown',
+        status: online ? listedStatus(vm) : 'unknown',
         template: vm.template ? 1 : 0,
         maxmem: memoryBytes(vm),
         maxdisk: 32 * GIB,
@@ -359,6 +361,9 @@ export function createApi(deps: ApiDeps) {
           ...(vm.lock ? { lock: vm.lock } : {}),
           digest: '0'.repeat(40),
         };
+      }
+      if (method === 'GET' && sub === '/status/current') {
+        return { vmid, status: vm.status, name: vm.config['name'], ...(vm.lock ? { lock: vm.lock } : {}) };
       }
       if (method === 'PUT' && sub === '/config') return setConfig(vm, params);
       if (method === 'PUT' && sub === '/resize') return resize(vm, params);

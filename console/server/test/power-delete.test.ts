@@ -49,6 +49,63 @@ describe('start and stop', () => {
     expect((await failedJob(admin, id)).job?.error?.code).toBe('VM_LOCKED');
   });
 
+  it.each(['running', 'stopped'] as const)(
+    'deleting a %s VM during a backup changes nothing, and works once the backup is over',
+    async (state) => {
+      const { stack, admin, id } = await setup();
+      if (state === 'stopped') {
+        await stop(admin, id, 'force');
+        await admin.waitState(id, 'stopped');
+      }
+      const bob = await stack.user(admin, 'bob');
+      stack.db.prepare('UPDATE vms SET owner_id = ? WHERE public_id = ?').run(bob.userId, id);
+      stack.sim.control.patch(stack.vmid(id), { lock: 'backup' });
+      expect((await remove(bob, id)).status).toBe(202);
+      const vm = await failedJob(bob, id);
+      expect(vm).toMatchObject({ state, job: { error: { code: 'VM_LOCKED' } }, error: { code: 'VM_LOCKED' } });
+      expect((await bob.get('/api/me')).body.usage.vms).toBe(1);
+      expect(stack.simVm(id)).toBeDefined();
+
+      stack.sim.control.patch(stack.vmid(id), { lock: null });
+      expect((await remove(bob, id)).status).toBe(202); // the owner, not only an admin
+      await gone(bob, id);
+    },
+  );
+
+  it('a backup lock met while starting is named too', async () => {
+    const { stack, admin, id } = await setup();
+    await stop(admin, id, 'force');
+    await admin.waitState(id, 'stopped');
+    stack.sim.control.patch(stack.vmid(id), { lock: 'backup' });
+    await admin.post(`/api/vms/${id}/start`);
+    expect(await failedJob(admin, id)).toMatchObject({ state: 'stopped', job: { error: { code: 'VM_LOCKED' } } });
+  });
+
+  it('says in plain words that no VM number is left when it runs out while creating', async () => {
+    const stack = await Stack.start({ env: { VMID_MIN: '5000', VMID_MAX: '5001' } });
+    const admin = await stack.admin();
+    await admin.running('web');
+    stack.sim.control.patch(5001, {}); // used by a VM the console cannot see
+    const vm = await admin.create('second');
+    expect((await admin.waitState(vm.id, 'create_failed')).job?.error?.code).toBe('NO_VMID_LEFT');
+  });
+
+  it('never shows the Proxmox address when it cannot be reached', async () => {
+    let offset = 0;
+    const { stack, admin, id } = await setup({ now: () => Date.now() + offset });
+    await stop(admin, id, 'force');
+    await admin.waitState(id, 'stopped');
+    stack.sim.control.inject({ kind: 'api_down', ms: 60_000 });
+    await admin.post(`/api/vms/${id}/start`);
+    await waitFor(() => stack.step(id)?.status === 'running');
+    offset = 6 * 60_000;
+    const vm = await failedJob(admin, id);
+    expect(vm.job?.error).toEqual({ code: 'PROXMOX_UNREACHABLE', message: expect.any(String) });
+    expect(vm.error).toEqual(vm.job?.error);
+    expect(JSON.stringify(vm)).not.toMatch(/ECONN|127\.0\.0\.1|socket/);
+    expect(stack.logs.some((l) => l.startsWith('job: cannot reach Proxmox'))).toBe(true);
+  });
+
   it('refuses a second action while one is running', async () => {
     const { admin, id } = await setup({ sim: { otherMs: 200 } });
     await stop(admin, id);

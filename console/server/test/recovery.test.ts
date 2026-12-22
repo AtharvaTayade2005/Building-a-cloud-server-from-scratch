@@ -44,6 +44,21 @@ describe('restart during a job', () => {
     expect(stack.cloneTasks()).toHaveLength(1);
   });
 
+  it.each(['clone_reply_lost_not_started', 'clone_reply_lost_started'] as const)(
+    'RC7 during reconcile (%s): finishes with exactly one copy',
+    async (kind) => {
+      const { stack, admin } = await setup({ sim: { cloneMs: 300 } });
+      // Slow task lists keep the job in "reconcile" long enough to kill the console there.
+      stack.sim.control.inject({ kind });
+      stack.sim.control.inject({ kind: 'slow', match: '/tasks', ms: 80, times: 6 });
+      const { id } = await admin.create('web');
+      await waitFor(() => stack.step(id)?.step === 'reconcile');
+      await stack.restart();
+      await admin.waitState(id, 'running');
+      expect(stack.cloneTasks()).toHaveLength(1);
+    },
+  );
+
   it.each(['configure', 'resize', 'start'])('RC4 during %s: finishes', async (step) => {
     const { stack, admin } = await setup({ sim: { otherMs: 150 } });
     stack.sim.control.inject({ kind: 'slow', match: '/config', ms: 40, times: 1000 });

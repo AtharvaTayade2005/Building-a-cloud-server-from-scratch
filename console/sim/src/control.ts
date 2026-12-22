@@ -1,5 +1,5 @@
 // Test switches: make the fake cluster misbehave in the ways a real one can.
-import { initialState, type SimState, type SimVm } from './state.js';
+import { initialState, setStatus, type SimState, type SimVm } from './state.js';
 
 export const INJECT_KINDS = [
   'clone_fail_clean', 'clone_partial', 'clone_partial_managed', 'storage_lock_timeout',
@@ -74,7 +74,7 @@ export interface SimControl {
   patch(vmid: number, p: VmPatch): void;
 }
 
-export function createControl(state: SimState, injections: Injections, onReset: () => void, onChange: (vm: SimVm) => void): SimControl {
+export function createControl(state: SimState, injections: Injections, statusLagMs: number, onReset: () => void, onChange: (vm: SimVm) => void): SimControl {
   return {
     inject: (i) => injections.add(i),
     reset() {
@@ -104,7 +104,7 @@ export function createControl(state: SimState, injections: Injections, onReset: 
         if (v === null) delete vm.config[k];
         else vm.config[k] = v;
       }
-      if (p.status) vm.status = p.status;
+      if (p.status) setStatus(vm, p.status, statusLagMs);
       if (p.pool === null) delete vm.pool;
       else if (p.pool) vm.pool = p.pool;
       if (p.lock === null) delete vm.lock;

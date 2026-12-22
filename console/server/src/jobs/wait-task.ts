@@ -2,7 +2,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Context } from '../context.js';
 import { updateJob, type JobPatch, type JobRow } from '../db/jobs.js';
-import type { ErrorCode } from '../errors.js';
+import { AppError, type ErrorCode } from '../errors.js';
 import { PveError, PveUnreachable } from '../proxmox/client.js';
 import { GuardError } from '../proxmox/guard.js';
 import { taskSucceeded } from '../proxmox/parse.js';
@@ -94,12 +94,18 @@ export async function waitTask(
 
 /** Turns whatever went wrong into an error code for the user and Proxmox's own words as detail. */
 export function describeError(ctx: JobCtx, err: unknown, fallback: ErrorCode): { code: ErrorCode; detail: string | null } {
-  if (err instanceof JobFailure) return { code: err.code, detail: err.detail ?? null };
+  // Proxmox often reports a lock as the result of the task rather than as an HTTP error.
+  if (err instanceof JobFailure) return { code: /is locked/.test(err.detail ?? '') ? 'VM_LOCKED' : err.code, detail: err.detail ?? null };
+  if (err instanceof AppError) return { code: err.code, detail: err.detail ?? null };
   if (err instanceof PveError) {
     const detail = [err.pveMessage, ...Object.entries(err.fieldErrors).map(([k, v]) => `${k}: ${v}`)].join('; ');
     return { code: /is locked/.test(err.pveMessage) ? 'VM_LOCKED' : fallback, detail };
   }
-  if (err instanceof PveUnreachable) return { code: 'PROXMOX_UNREACHABLE', detail: err.message };
+  // The network error names the management address, which students must not see: log it, don't show it.
+  if (err instanceof PveUnreachable) {
+    ctx.log(`job: ${err.message}`);
+    return { code: 'PROXMOX_UNREACHABLE', detail: null };
+  }
   if (err instanceof GuardError) return { code: 'NOT_OUR_VM', detail: err.reason };
   if (err instanceof SecretError) return { code: 'SECRET_LOST', detail: null };
   ctx.log(`job error: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);

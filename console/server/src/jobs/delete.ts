@@ -4,7 +4,7 @@ import { getVm, type VmRow } from '../db/vms.js';
 import type { ErrorCode } from '../errors.js';
 import { PveUnreachable } from '../proxmox/client.js';
 import { finish } from './outcome.js';
-import { guard } from './power.js';
+import { guard, realState } from './power.js';
 import { describeError, JobFailure, MINUTE, retry, save, sleep, Stopped, Superseded, waitTask, type JobCtx } from './wait-task.js';
 
 /**
@@ -43,7 +43,10 @@ export async function advanceDelete(ctx: JobCtx, job: JobRow): Promise<void> {
   } catch (err) {
     if (err instanceof Stopped || err instanceof Superseded || ctx.signal.aborted) throw err;
     const error = describeError(ctx, err, 'DELETE_FAILED');
-    finish(ctx, job, { state: 'delete_failed', vmError: error, jobError: error });
+    // A lock (usually the nightly backup) means nothing was removed: give the VM back, so its owner can
+    // simply press Delete again later. It keeps counting towards the limit.
+    const state = error.code === 'VM_LOCKED' ? await realState(ctx, job, 'stopped') : 'delete_failed';
+    finish(ctx, job, { state, vmError: error, jobError: error });
     return;
   }
   finish(ctx, job, { state: 'deleted' });

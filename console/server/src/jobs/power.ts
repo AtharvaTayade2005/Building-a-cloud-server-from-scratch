@@ -52,11 +52,12 @@ export async function runStart(ctx: JobCtx, job: JobRow): Promise<void> {
   }
 }
 
-/** The state to show after a failed start or stop: whatever Proxmox says, or the old one. */
-async function realState(ctx: JobCtx, job: JobRow, fallback: 'running' | 'stopped'): Promise<'running' | 'stopped'> {
+/** The state to show after a failed start, stop or delete: whatever Proxmox says, or the old one. */
+export async function realState(ctx: JobCtx, job: JobRow, fallback: 'running' | 'stopped'): Promise<'running' | 'stopped'> {
   try {
     const row = getVm(ctx.db, job.vm_id) as VmRow;
-    const status = (await ctx.client.listVms()).find((v) => v.vmid === row.vmid)?.status;
+    const vm = (await ctx.client.listVms()).find((v) => v.vmid === row.vmid);
+    const status = vm && (await ctx.client.getStatus(vm.node, vm.vmid)).status;
     return status === 'running' || status === 'stopped' ? status : fallback;
   } catch (err) {
     if (!transientRead(err)) ctx.log('could not read the VM status after a failure');
