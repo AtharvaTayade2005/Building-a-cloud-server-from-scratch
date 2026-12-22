@@ -366,4 +366,9 @@ VM 101 did not shut down in time and HA force-killed it at 11:07:37. Its disk ha
 - The 100 Mbit/s links explain the slow writes: the primary OSD sends two replica copies over a link that
   carries at most about 12 MB/s. All three nodes being the same points to the switch (not confirmed).
   Whether this also caused the `rbd create` timeout is not proven.
-- Open: what nic1 plugs into, and why pve1 restarted on 21 Dec.
+- Kernel log for nic1 on all three nodes: every link came up at 100 Mbps, with no "Link Speed was
+  downgraded" message, so the switch is more likely than the cables (still not confirmed).
+- On 18 Dec, pve4's nic1 link was down from 11:34:58 to 11:42:47, and pve3's came up at 11:42:46. The same
+  moment on two nodes suggests both use one switch that was off or disconnected for about 8 minutes.
+- pve1's current boot started on 21 Dec at about 12:43.
+- Open: the switch's make and model, and why pve1 restarted.
