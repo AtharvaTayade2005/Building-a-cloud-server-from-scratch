@@ -73,6 +73,21 @@ describe('snapshots', () => {
     expect(stack.simVm(id)!.status).toBe('stopped');
   });
 
+  it('N3 a snapshot with a card on vmbr0 leaves start at boot off', async () => {
+    const { stack, bob, id, stop } = await withVm();
+    await run(stack, bob, id, 'start-at-boot', { enabled: true });
+    await take(stack, bob, id);
+    await stop();
+    stack.simVm(id)!.snapshots![0]!.config['net0'] = 'virtio=BC:24:11:00:00:09,bridge=vmbr0';
+    const vm = await rollback(stack, bob, id, await item(bob, id));
+    expect(vm).toMatchObject({ startAtBoot: false, job: { error: { code: 'NETWORK_NOT_ALLOWED' } } });
+    expect(stack.simVm(id)!.config['onboot']).toBe(0);
+    // Switching it on again would let Proxmox start the VM on that network.
+    const on = await run(stack, bob, id, 'start-at-boot', { enabled: true });
+    expect(on).toMatchObject({ startAtBoot: false, job: { error: { code: 'NETWORK_NOT_ALLOWED' } } });
+    expect(stack.simVm(id)!.config['onboot']).toBe(0);
+  });
+
   it('SN4 the marker, start at boot and settings are as now, not as then', async () => {
     const { stack, bob, id, stop } = await withVm();
     await take(stack, bob, id);
@@ -143,6 +158,27 @@ describe('snapshots', () => {
     stack.app.ctx.config.cloneTimeoutMs = 100;
     expect(await rollback(stack, bob, id, await item(bob, id))).toMatchObject({ state: 'stopped', job: null });
     expect(stack.mutations().some((r) => r.method === 'DELETE' && r.path.includes('/tasks/'))).toBe(false);
+  });
+
+  it('N3 a console killed before start at boot is back on resumes and switches it on', async () => {
+    const { stack, bob, id, stop } = await withVm();
+    await run(stack, bob, id, 'start-at-boot', { enabled: true });
+    await take(stack, bob, id);
+    await stop();
+    const client = stack.app.ctx.client;
+    const setConfig = client.setConfig.bind(client);
+    let release: (() => void) | undefined;
+    client.setConfig = (vm, params) =>
+      params['onboot'] === '1' ? new Promise((_, reject) => (release = () => reject(new Error('gone')))) : setConfig(vm, params);
+    await bob.post(`/api/vms/${id}/snapshots/${await item(bob, id)}/rollback`, { confirmName: 'web' });
+    await waitFor(() => release);
+    // Until everything else is in order, Proxmox must not start it by itself.
+    expect(stack.simVm(id)!.config['onboot']).toBe(0);
+    const restarted = stack.restart();
+    release!();
+    await restarted;
+    expect(await ended(stack, bob, id)).toMatchObject({ state: 'stopped', startAtBoot: true, job: null });
+    expect(stack.simVm(id)!.config['onboot']).toBe(1);
   });
 
   it('R10 a half-made snapshot is not ready and cannot be rolled back to', async () => {

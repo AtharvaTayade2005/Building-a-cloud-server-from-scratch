@@ -1,7 +1,7 @@
 // Taking and removing snapshots, and rolling a VM's disks back to one.
 import type { JobOptions, JobRow } from '../db/jobs.js';
 import { deleteSnapshotRow, findSnapshot, setSnapshotState, type SnapshotRow } from '../db/snapshots.js';
-import { normalise, syncFromConfig } from './config.js';
+import { normalise, syncAfterFailure, syncFromConfig } from './config.js';
 import { finish } from './outcome.js';
 import { guard, realStatus } from './power.js';
 import { getVm, type VmRow } from '../db/vms.js';
@@ -96,7 +96,7 @@ export async function advanceRollback(ctx: JobCtx, job: JobRow): Promise<void> {
   } catch (err) {
     if (err instanceof Stopped || err instanceof Superseded || ctx.signal.aborted) throw err;
     const error = describeError(ctx, err, 'ROLLBACK_FAILED');
-    const vmPatch = await syncFromConfig(ctx, job, 'disk');
+    const vmPatch = await syncAfterFailure(ctx, job);
     finish(ctx, job, { ...(await realStatus(ctx, job, 'stopped')), vmPatch, vmError: error, jobError: error });
     return;
   }

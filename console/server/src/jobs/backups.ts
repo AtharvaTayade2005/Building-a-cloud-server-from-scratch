@@ -9,7 +9,7 @@ import { getVm, type VmRow } from '../db/vms.js';
 import type { BackupEntry } from '../proxmox/client.js';
 import type { ManagedVm } from '../proxmox/guard.js';
 import { attachedDisks } from '../proxmox/parse.js';
-import { normalise, syncFromConfig } from './config.js';
+import { normalise, syncAfterFailure, syncFromConfig } from './config.js';
 import { finish } from './outcome.js';
 import { guard, realStatus } from './power.js';
 import { runTask, TaskStillRunning } from './run-task.js';
@@ -237,10 +237,12 @@ export async function advanceRestore(ctx: JobCtx, job: JobRow): Promise<void> {
     const began = job.upid !== null || (sends > 0 && !(sends === 1 && error.code === 'VM_LOCKED'));
     if (job.step === 'restore' ? began : !(await isWhole(ctx, job))) {
       // Half restored: nobody may start or change it until an admin has looked.
-      finish(ctx, job, { state: 'cleanup_failed', vmError: error, jobError: error });
+      // Once the archive is in place, what the page says about starting at boot must be what Proxmox will do.
+      const vmPatch = job.step === 'restore' ? undefined : await syncAfterFailure(ctx, job);
+      finish(ctx, job, { state: 'cleanup_failed', vmPatch, vmError: error, jobError: error });
       return;
     }
-    const vmPatch = await syncFromConfig(ctx, job, 'disk');
+    const vmPatch = await syncAfterFailure(ctx, job);
     finish(ctx, job, { ...(await realStatus(ctx, job, 'stopped')), vmPatch, vmError: error, jobError: error });
     return;
   }

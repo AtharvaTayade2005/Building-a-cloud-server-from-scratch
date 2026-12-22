@@ -117,9 +117,10 @@ describe('security groups', () => {
   });
 
   /** A snapshot from before the first save: going back to it leaves the card without its firewall flag. */
-  async function unfiltered() {
+  async function unfiltered(startAtBoot = false) {
     const env = await withVm();
     const { stack, bob, id, stop } = env;
+    if (startAtBoot) await run(stack, bob, id, 'start-at-boot', { enabled: true });
     await run(stack, bob, id, 'snapshots', { label: 'before' });
     await save(stack, bob, id, [SSH]);
     await stop();
@@ -170,6 +171,32 @@ describe('security groups', () => {
     await save(stack, bob, id, [SSH]);
     await stop();
     expect(await run(stack, bob, id, 'start')).toMatchObject({ state: 'running', job: null });
+  });
+
+  it('N3 an unfiltered VM is left with start at boot off, and the page says so', async () => {
+    const { stack, bob, id } = await unfiltered(true);
+    expect(stack.simVm(id)!.config['onboot']).toBe(0);
+    expect(await bob.vm(id)).toMatchObject({ state: 'stopped', startAtBoot: false });
+  });
+
+  it('N3 start at boot cannot be switched on for a VM whose security group cannot be applied', async () => {
+    const { stack, bob, id, restoreRights } = await unfiltered();
+    const vm = await run(stack, bob, id, 'start-at-boot', { enabled: true });
+    expect(vm).toMatchObject({ startAtBoot: false, job: { error: { code: 'MISSING_PERMISSION' } } });
+    expect(stack.simVm(id)!.config['onboot'] ?? 0).toBe(0);
+    restoreRights();
+    expect(await run(stack, bob, id, 'start-at-boot', { enabled: true })).toMatchObject({ startAtBoot: true, job: null });
+    expect(card(stack, id)).toContain('firewall=1');
+    expect(stack.simVm(id)!.config['onboot']).toBe(1);
+  });
+
+  it('N3 a token with only the rights of version 1 can use start at boot without a security group', async () => {
+    const { stack, bob, id } = await withVm();
+    const newer = ['VM.Snapshot', 'VM.GuestAgent.Audit', 'VM.Backup'];
+    stack.sim.control.setAcl('/pool/console', stack.sim.state.acl.get('/pool/console')!.privs.filter((p) => !newer.includes(p)));
+    expect(await run(stack, bob, id, 'start-at-boot', { enabled: true })).toMatchObject({ startAtBoot: true, job: null });
+    expect(await run(stack, bob, id, 'start-at-boot', { enabled: false })).toMatchObject({ startAtBoot: false, job: null });
+    expect(sent(stack, '/firewall/options')).toBe(0);
   });
 
   it('after a rollback the security group is as now', async () => {

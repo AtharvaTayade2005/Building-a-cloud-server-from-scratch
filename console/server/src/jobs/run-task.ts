@@ -36,8 +36,11 @@ export interface TaskSpec {
 export class TaskStillRunning extends JobFailure {}
 
 const MAX_SENDS = 3;
-/** How far the console's clock may be from the node's. Older tasks are ruled out by the list saved before sending. */
-const CLOCK_SLACK_SECONDS = 60;
+/**
+ * How far the console's clock may be from the node's: an hour, because the cluster's own clock was set by hand.
+ * Looking back far is safe, as older tasks are ruled out by the list saved before sending, which has the same window.
+ */
+const CLOCK_SLACK_SECONDS = 3600;
 const since = (ms: number) => Math.floor(ms / 1000) - CLOCK_SLACK_SECONDS;
 
 /** The task a lost request started, if Proxmox has one: ours, and not there before the request was sent. */

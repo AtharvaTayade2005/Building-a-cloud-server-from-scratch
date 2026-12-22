@@ -105,6 +105,17 @@ describe('backups', () => {
     expect(stack.mutations()).toHaveLength(before);
   });
 
+  it('N3 a restore that brings back a card on another network leaves start at boot off', async () => {
+    const { stack, bob, id, stop } = await withVm(OPTIONS);
+    await run(stack, bob, id, 'start-at-boot', { enabled: true });
+    await stop();
+    await take(stack, bob, id);
+    stack.sim.state.backups.at(-1)!.config['net0'] = 'virtio=BC:24:11:00:00:09,bridge=vmbr0';
+    const vm = await restore(stack, bob, id, await item(bob, id));
+    expect(vm).toMatchObject({ startAtBoot: false, job: { error: { code: 'NETWORK_NOT_ALLOWED' } } });
+    expect(stack.simVm(id)!.config['onboot']).toBe(0);
+  });
+
   it('a restore that Proxmox refuses leaves the VM usable', async () => {
     const { stack, bob, id, stop } = await withVm(OPTIONS);
     await stop();
@@ -346,4 +357,13 @@ describe('backups', () => {
     const res = await bob.post(`/api/vms/${id}/backups`, { label: 'again' });
     expect([res.status, res.body.error.code]).toEqual([409, 'QUOTA_EXCEEDED']);
   });
+
+  it('N4 a console clock ten minutes ahead still finds its own task', async () => {
+    const { stack, bob, id } = await withVm({ ...OPTIONS, now: () => Date.now() + 600_000 });
+    stack.sim.control.inject({ kind: 'backup_queued', ms: 1200 });
+    stack.sim.control.inject({ kind: 'reply_lost', match: '/vzdump' });
+    expect(await take(stack, bob, id)).toMatchObject({ job: null });
+    expect(sent(stack, '/vzdump')).toBe(1);
+  });
 });
+
