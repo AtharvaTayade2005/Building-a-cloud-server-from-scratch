@@ -451,3 +451,19 @@ Ceph ran on two copies from about 12:21 until pve3 rejoined at about 12:45. pve3
 
 VM 101 was on pve3 before the shutdown. HA most likely moved it to pve1 when pve3 went down.
 So the copy has to run on pve1.
+
+### Step 4.2: Copy VM 101 to VM 9000 and move it to `labnet`. 22 Dec 2026. **Passed on the third attempt**
+
+Commands (approved, pve1): `qm clone 101 9000 --name rocky10-lab --full`, then
+`qm set 9000 --net0 virtio,bridge=labnet`
+
+| Check | Result | OK? |
+|-------|--------|-----|
+| Task index, `qmclone:101` | `OK`; 12:47:49 to 12:57:24, 9 min 35 s | Yes |
+| `qm config 9000` | `name: rocky10-lab`, `scsi0: vmpool:vm-9000-disk-0,...,size=32G`, no `lock:` line | Yes |
+| `ceph -s` after the copy | `HEALTH_OK`, 97 PGs `active+clean` | Yes |
+| `net0` after the change | `bridge=labnet`; no `vmbr0`, `firewall=1` or `link_down=1` | Yes |
+
+- VM 9000 hasn't been started. It still holds VM 101's hand-set address, to be cleared inside the copy.
+- The cause of the earlier `rbd create` timeout is still not known.
+- `firewall=1` was dropped from the card: revisit when the Proxmox firewall is set up.
