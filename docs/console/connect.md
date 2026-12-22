@@ -46,10 +46,16 @@ node -p process.arch
 Expected: `arm64`. If it says `x64`, the wrong installer was used.
 
 ```powershell
-cd <REPOSITORY_FOLDER>\console
+cd <REPOSITORY_FOLDER>
+git fetch origin
+git switch claude/cloud-console-v1
+git pull
+cd console
 npm.cmd ci --ignore-scripts
 npm.cmd run build
 ```
+
+(Skip `git switch` once the console has been merged into your main branch.)
 
 Expected: no line with `error`. `npm.cmd` (not `npm`) because PowerShell may refuse to run `npm.ps1`. `--ignore-scripts` because the database
 library already ships its ARM file; without it npm tries to compile one and fails.
