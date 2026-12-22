@@ -521,3 +521,21 @@ and `dvda` (AppStream), `gpgcheck=1`, `enabled=0`. Preview:
 | End of the run | `Operation aborted`, as expected with `--assumeno`; nothing was installed |
 
 To undo before templating: unmount the DVD, delete `dvd.repo`, and detach the ISO.
+
+### Step 4.3e: Install the packages in VM 9000. 22 Dec 2026. **Passed on the second attempt**
+
+Command (approved, VM 9000's console):
+`dnf --repo=dvdb,dvda install git gcc gcc-c++ make python3 nodejs qemu-guest-agent`
+
+- First attempt: stopped before installing, `Couldn't open file .../RPM-GPG-KEY-ROCKY-10`. The key name in `dvd.repo`
+  had been typed as `ROCKY`; the file is `Rocky`. Fix: `sed -i 's/ROCKY/Rocky/' /etc/yum.repos.d/dvd.repo`.
+- Second attempt: `Complete!`
+
+| Tool | Version | Checked with |
+|------|---------|--------------|
+| git | 2.52.0 | `rpm -q`, `git --version` |
+| gcc, gcc-c++ | 14.4.1 | `rpm -q`, `gcc --version` |
+| make | 4.4.1 | `rpm -q` |
+| python3 | 3.12.16 | `rpm -q`, `python3 --version` |
+| Node.js | 22.23.4 | `node --version` |
+| qemu-guest-agent | 10.1.0 | `rpm -q`; not tested with Proxmox yet |
