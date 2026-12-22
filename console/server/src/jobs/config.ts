@@ -14,16 +14,20 @@ import { runTask, type TaskSpec } from './run-task.js';
 import { describeError, JobFailure, MINUTE, retry, Stopped, Superseded, type JobCtx } from './wait-task.js';
 
 /** The size columns as the config shows them. */
-export function sizesFrom(config: VmConfig, row: Pick<VmRow, 'disk_gb' | 'size'>, which: 'all' | 'disk'): VmPatch {
+export function sizesFrom(config: VmConfig, row: Pick<VmRow, 'disk_gb' | 'size' | 'cores' | 'memory_mb'>, which: 'all' | 'disk'): VmPatch {
   const disks = findDisks(config);
   const attached = disks.filter((d) => /^(scsi|virtio|sata|ide)\d+$/.test(d.name) && !d.isCdrom && !d.isCloudInit);
   let diskGb = Math.ceil(attached.reduce((sum, d) => sum + d.sizeGb, 0));
   // A detached ("unused") disk still takes up space, and its size is not shown: never count less than before.
   if (disks.some((d) => d.name.startsWith('unused'))) diskGb = Math.max(diskGb, row.disk_gb);
   if (which === 'disk') return { disk_gb: diskGb };
-  const cores = coresOf(config);
-  const memory = memoryMb(config);
-  const known = Object.values(SIZES).find((s) => s.cores === cores && s.memoryMb === memory);
+  const [realCores, realMemory] = [coresOf(config), memoryMb(config)];
+  // A sync may only confirm or lower what was reserved. Recording a higher figure (set by someone in Proxmox)
+  // would let the next start through without any limit having been checked.
+  const cores = Math.min(realCores, row.cores);
+  const memory = Math.min(realMemory, row.memory_mb);
+  const fits = realCores <= row.cores && realMemory <= row.memory_mb;
+  const known = fits ? Object.values(SIZES).find((s) => s.cores === realCores && s.memoryMb === realMemory) : undefined;
   return { cores, memory_mb: memory, disk_gb: diskGb, size: (known?.id ?? row.size) as SizeId };
 }
 

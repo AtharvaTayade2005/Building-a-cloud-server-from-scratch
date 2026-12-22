@@ -150,6 +150,17 @@ describe('size and start at boot', () => {
     expect(vm).toMatchObject({ state: 'stopped', size: 'small', cores: 1, memoryMb: 2048, job: { error: { code: 'CONFIGURE_FAILED' } } });
   });
 
+  it('R2 a failed change never raises what the VM may start with', async () => {
+    const { stack, admin, id } = await setup();
+    await stopped(stack, admin, id);
+    stack.sim.control.patch(stack.vmid(id), { config: { cores: 16, memory: 65536 } });
+    stack.sim.control.inject({ kind: 'configure_fail' });
+    const failed = await run(stack, admin, id, 'size', { size: 'small' });
+    expect(failed).toMatchObject({ size: 'small', cores: 1, memoryMb: 2048, job: { error: { code: 'CONFIGURE_FAILED' } } });
+    expect((await run(stack, admin, id, 'start')).job?.error?.code).toBe('SIZE_MISMATCH');
+    expect(sent(stack, '/status/start')).toBe(1); // only the one at creation
+  });
+
   it('a change whose reply is lost is not needed twice', async () => {
     const { stack, admin, id } = await setup();
     await stopped(stack, admin, id);

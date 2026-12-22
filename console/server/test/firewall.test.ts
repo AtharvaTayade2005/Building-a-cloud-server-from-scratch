@@ -9,6 +9,8 @@ const save = (stack: Stack, c: Client, id: string, rules: FirewallRule[], enable
 /** What Proxmox holds, one line per rule, first rule first. */
 const rules = (stack: Stack, id: string) => (stack.simVm(id)!.firewall?.rules ?? []).map((r) => [r['proto'], r['dport'] ?? '*', r['source'] ?? '*'].join(' '));
 const card = (stack: Stack, id: string) => String(stack.simVm(id)!.config['net0']);
+/** The settings of a card line by name; the order Proxmox prints them in does not matter. */
+const settings = (line: string) => Object.fromEntries(line.split(',').map((part) => part.split('=')));
 
 const SSH = rule('22', { comment: 'SSH' });
 const WEB = rule('8000-8100', { source: '192.168.0.0/16' });
@@ -23,7 +25,8 @@ describe('security groups', () => {
     expect(await save(stack, bob, id, [PING, rule('443')])).toMatchObject({ state: 'running', job: null, error: null });
     expect(rules(stack, id)).toEqual(['icmp * *', 'tcp 443 *']);
     expect(stack.simVm(id)!.firewall!.options).toMatchObject({ enable: '1', policy_in: 'DROP', policy_out: 'ACCEPT', macfilter: '1', dhcp: '1' });
-    expect(card(stack, id)).toBe(`${before},firewall=1`);
+    // Every setting and the MAC address (the value of "virtio") stay; only the flag is new.
+    expect(settings(card(stack, id))).toEqual({ ...settings(before), firewall: '1' });
     expect(await get(bob, id)).toEqual({ enabled: true, rules: [PING, rule('443')], clusterFirewall: null });
   });
 

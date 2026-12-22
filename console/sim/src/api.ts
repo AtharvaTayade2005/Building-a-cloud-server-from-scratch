@@ -54,6 +54,11 @@ interface Call {
 
 const SECRET_PARAMS = new Set(['cipassword', 'vncticket', 'password']);
 const CLONE_PARAMS = new Set(['newid', 'name', 'description', 'pool', 'snapname', 'storage', 'format', 'full', 'target', 'bwlimit']);
+/** As Proxmox prints a network line back: the model first, every other setting sorted by name. */
+const printNet = (line: string) => {
+  const [model = '', ...rest] = line.split(',');
+  return [model, ...rest.sort()].join(',');
+};
 const SSH_KEY = /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-[a-z0-9-]+) [A-Za-z0-9+/]+={0,2}( .*)?$/;
 
 export function createApi(deps: ApiDeps) {
@@ -205,7 +210,7 @@ export function createApi(deps: ApiDeps) {
         const bridge = /bridge=([^,]+)/.exec(value)?.[1];
         if (!bridge || !BRIDGES.includes(bridge)) throw badParam(key, 'no such bridge');
         requirePriv(bridgePath(bridge), 'SDN.Use');
-        updates[key] = /^virtio(,|$)/.test(value) ? value.replace(/^virtio/, `virtio=${newMac()}`) : value;
+        updates[key] = printNet(/^virtio(,|$)/.test(value) ? value.replace(/^virtio/, `virtio=${newMac()}`) : value);
       } else if (key === 'ciuser' || key === 'cipassword' || /^ipconfig\d+$/.test(key)) {
         perm('VM.Config.Cloudinit');
         updates[key] = value;

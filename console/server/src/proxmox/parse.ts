@@ -63,9 +63,15 @@ export function bootDisks(c: VmConfig): string[] {
   return named.length > 0 ? named : c['bootdisk'] ? [String(c['bootdisk'])] : [];
 }
 
-/** The card's line with its firewall switched on; the MAC address and every other setting stay. */
+/**
+ * The card's line with its firewall switched on; the MAC address and every other setting stay. A line that already
+ * has the flag is returned as it is: Proxmox prints the settings in its own order, so comparing text must not
+ * depend on where the flag stands.
+ */
 export function withFirewall(net: string): string {
-  return [...net.split(',').filter((part) => !part.startsWith('firewall=')), 'firewall=1'].join(',');
+  const parts = net.split(',');
+  if (parts.includes('firewall=1')) return net;
+  return [...parts.filter((part) => !part.startsWith('firewall=')), 'firewall=1'].join(',');
 }
 
 /** Memory in MB. Proxmox writes "2048" or "current=2048"; 512 is its default. */
