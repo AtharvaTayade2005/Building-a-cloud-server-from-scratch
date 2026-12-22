@@ -663,3 +663,24 @@ Shut down first, then (pve1): `qm template 9000`
 | `rbd ls vmpool` | `base-9000-disk-0`, `vm-101-disk-0`, `vm-9001-disk-0` |
 
 Next: make test copy 902, then check `student`'s login, the forced password change, `sudo` and the new machine ID.
+
+### Step 4.3m: Test template 9000 with a copy, VM 902. 22 Dec 2026. **Passed, with one known issue**
+
+Commands (pve1): `qm clone 9000 902 --name student-test` (a linked copy), `qm start 902`. Then a login as `student` in
+VM 902's console.
+
+| Check | Result | OK? |
+|-------|--------|-----|
+| First login as `student` | a new password was required; a too-simple one was refused, a stronger one accepted | Yes |
+| `sudo whoami` | `root` | Yes |
+| `/etc/machine-id` | filled in on first boot | Yes |
+| `systemctl is-enabled sshd` | `disabled` | Yes |
+| `qm agent 902 ping` | OK | Yes |
+| `systemctl --failed` | `NetworkManager-wait-online.service` failed | **Known issue** |
+
+**Known issue:** the service waited 1 minute at boot and gave up; `ens18` was `disconnected`, with no address. This fits
+`labnet` having no service that hands out addresses (DHCP). The effect seen is a slower boot.
+
+- **Open, needed before the pilot:** how student VMs on `labnet` get their addresses. The fix for the slow boot
+  depends on that. It doesn't block testing PVMSS's create, start, stop and console functions.
+- For the student instructions: Rocky refuses short or simple passwords at the first login.
