@@ -650,3 +650,16 @@ emptied `/etc/machine-id`.
 - VM 9000 must not be booted again before it becomes a template, or it gets a new machine ID.
 - VM 9001 was copied before this clean-up, so it still has root's password, the installer files, the logs and the
   same machine ID. It needs its own clean-up before it becomes a template.
+
+### Step 4.3l: Turn VM 9000 into a template. 22 Dec 2026. **Passed; login test on a copy still to do**
+
+Shut down first, then (pve1): `qm template 9000`
+
+| Check | Result |
+|-------|--------|
+| `qm status 9000` before converting | `stopped` |
+| `qm pending 9000`, lines starting `new` or `del` | none; the waiting boot-order change was applied |
+| `qm config 9000` | `template: 1`, `boot: order=scsi0`, `agent: enabled=1`, `net0` on `labnet`, `scsi0: vmpool:base-9000-disk-0` |
+| `rbd ls vmpool` | `base-9000-disk-0`, `vm-101-disk-0`, `vm-9001-disk-0` |
+
+Next: make test copy 902, then check `student`'s login, the forced password change, `sudo` and the new machine ID.
