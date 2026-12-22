@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { ConsoleTicket, Options } from '../api-types.js';
+import { MAX_SCREENS } from '../console/hub.js';
 import { queryAudit } from '../db/audit.js';
 import { createCounts } from '../db/jobs.js';
 import { listTemplates } from '../db/templates.js';
@@ -106,6 +107,8 @@ export function vmRoutes(deps: RouteDeps): void {
     const vm = load(req, user, 'screen');
     parse(empty, req.body);
     if (vm.state !== 'running') throw new AppError(409, 'WRONG_STATE');
+    // Said here, because a browser cannot read why a WebSocket was refused.
+    if (ctx.hub.countFor(user.id) >= MAX_SCREENS) throw new AppError(429, 'TOO_MANY_SCREENS');
     const key = String(user.id);
     if (tickets.isBlocked(key)) throw new AppError(429, 'TOO_MANY_ATTEMPTS');
     tickets.hit(key);

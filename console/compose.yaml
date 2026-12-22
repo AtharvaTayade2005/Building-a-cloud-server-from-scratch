@@ -6,6 +6,9 @@ services:
     image: cloud-console:1.0.0
     restart: unless-stopped
     env_file: .env
+    # The node's certificate is for its name, so the container must be able to look that name up.
+    extra_hosts:
+      - "${PVE_NODE_NAME:?set PVE_NODE_NAME in .env}:${PVE_NODE_ADDRESS:?set PVE_NODE_ADDRESS in .env}"
     ports:
       - "${HTTPS_PORT:-443}:8443"
     volumes:

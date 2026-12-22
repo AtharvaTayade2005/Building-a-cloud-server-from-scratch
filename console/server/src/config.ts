@@ -45,6 +45,8 @@ export interface Config {
   cloneTimeoutMs: number;
   bootstrapAdminUser: string;
   bootstrapAdminPassword?: string;
+  /** Why the first password cannot be used. Matters only while there are no users. */
+  bootstrapAdminProblem?: string;
   sessionIdleMs: number;
   sessionMaxMs: number;
   consoleIdleMs: number;
@@ -164,10 +166,15 @@ export function loadConfig(env: NodeJS.ProcessEnv, readFile: (p: string) => stri
 
   const bootstrapAdminUser = text('BOOTSTRAP_ADMIN_USER', 'admin');
   if (!/^[a-z][a-z0-9_.-]{1,31}$/i.test(bootstrapAdminUser)) bad('BOOTSTRAP_ADMIN_USER', 'is not a valid user name');
-  const bootstrapAdminPassword = secret('BOOTSTRAP_ADMIN_PASSWORD') || undefined;
+  // Needed for the very first start only. Admins delete the file afterwards, while a container can keep the
+  // setting, so a problem with it is remembered here and reported only if there are no users yet.
+  const before = problems.length;
+  let bootstrapAdminPassword: string | undefined = secret('BOOTSTRAP_ADMIN_PASSWORD') || undefined;
   if (bootstrapAdminPassword !== undefined && (bootstrapAdminPassword.length < 12 || bootstrapAdminPassword.length > 128)) {
     bad('BOOTSTRAP_ADMIN_PASSWORD', 'must have 12 to 128 characters');
   }
+  const bootstrapAdminProblem = problems.splice(before).join('; ') || undefined;
+  if (bootstrapAdminProblem) bootstrapAdminPassword = undefined;
 
   const minutes = 60_000;
   const config: Config = {
@@ -199,6 +206,7 @@ export function loadConfig(env: NodeJS.ProcessEnv, readFile: (p: string) => stri
     cloneTimeoutMs: int('CLONE_TIMEOUT_MINUTES', 180, 5, 1440) * minutes,
     bootstrapAdminUser,
     bootstrapAdminPassword,
+    bootstrapAdminProblem,
     sessionIdleMs: int('SESSION_IDLE_MINUTES', 60, 1, 10_080) * minutes,
     sessionMaxMs: int('SESSION_MAX_HOURS', 12, 1, 720) * 60 * minutes,
     consoleIdleMs: int('CONSOLE_IDLE_MINUTES', 30, 1, 1440) * minutes,

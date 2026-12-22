@@ -14,10 +14,9 @@ import { assertManaged } from '../proxmox/guard.js';
 import { originAllowed } from '../security/http-guards.js';
 import { loadVmFor } from '../services/access.js';
 import type { AuthService } from '../services/auth.js';
-import { CLOSE } from './hub.js';
+import { CLOSE, MAX_SCREENS } from './hub.js';
 import { relay } from './relay.js';
 
-const MAX_SCREENS = 2;
 const STATUS_TEXT: Record<number, string> = { 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 409: 'Conflict', 429: 'Too Many Requests' };
 
 export interface UpgradeDeps {
@@ -91,7 +90,7 @@ export function attachUpgrade(server: Server, deps: UpgradeDeps): { destroyAll()
     const allowed = () => {
       const u = getUser(ctx.db, user.id);
       const v = getVm(ctx.db, vm.id);
-      return auth.stillValid(session.id) && !!u && !u.disabled && v?.owner_id === user.id && v.state === 'running';
+      return auth.stillValid(session.id, user.id) && !!u && !u.disabled && v?.owner_id === user.id && v.state === 'running';
     };
 
     const connect = async () => {
@@ -120,7 +119,7 @@ export function attachUpgrade(server: Server, deps: UpgradeDeps): { destroyAll()
           pingMs: 30_000,
           recheckMs: ctx.config.timing.consoleRecheckMs,
           stillAllowed: allowed,
-          onActivity: () => auth.keepAlive(session.id),
+          onActivity: () => auth.keepAlive(session.id, user.id),
           end,
           onBuffered: (n) => (stats.maxBuffered = Math.max(stats.maxBuffered, n)),
         });

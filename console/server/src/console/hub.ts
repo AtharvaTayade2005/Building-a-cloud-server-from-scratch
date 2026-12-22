@@ -9,6 +9,9 @@ export const CLOSE = {
   shutdown: [1001, 'SERVER_SHUTDOWN'],
 } as const;
 
+/** Open screens per user. */
+export const MAX_SCREENS = 2;
+
 export interface ScreenHandle {
   userId: number;
   sessionId: number;

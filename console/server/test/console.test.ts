@@ -65,9 +65,13 @@ describe('VM screen', () => {
 
   it('allows two open screens per user, and none for a stopped VM', async () => {
     const { stack, bob, id } = await setup();
+    const spare = await ticket(bob, id); // obtained while there was still room
     await (await openScreen(stack, bob, id)).ready();
     await (await openScreen(stack, bob, id)).ready();
-    expect(await refused(await openScreen(stack, bob, id))).toBe(429);
+    const third = await bob.post(`/api/vms/${id}/console-ticket`);
+    expect([third.status, third.body.error.code]).toEqual([429, 'TOO_MANY_SCREENS']);
+    // The connection itself is refused too, for a ticket from before.
+    expect(await refused(connect(stack, id, spare, bob.cookie))).toBe(429);
     await bob.post(`/api/vms/${id}/stop`, { mode: 'force' });
     await bob.waitState(id, 'stopped');
     const res = await bob.post(`/api/vms/${id}/console-ticket`);
@@ -132,6 +136,22 @@ describe('VM screen', () => {
     const screen = await (await openScreen(stack, bob, id)).handshake();
     stack.db.prepare('DELETE FROM sessions WHERE user_id = ?').run(bob.userId);
     expect(await screen.closeCode()).toBe(4401);
+  });
+
+  it("a session that now belongs to someone else does not keep a screen open", async () => {
+    const { stack, admin, bob, id } = await setup({ timing: { consoleRecheckMs: 50 } });
+    const screen = await (await openScreen(stack, bob, id)).handshake();
+    stack.db.prepare('UPDATE sessions SET user_id = ? WHERE user_id = ?').run(admin.userId, bob.userId);
+    expect(await screen.closeCode()).toBe(4401);
+  });
+
+  it('never reuses the number of an ended session', async () => {
+    const { stack, bob } = await setup();
+    const newest = () => (stack.db.prepare('SELECT max(id) AS id FROM sessions').get() as { id: number }).id;
+    const before = newest();
+    stack.db.prepare('DELETE FROM sessions WHERE id = ?').run(before);
+    await stack.client().login('bob', bob.password);
+    expect(newest()).toBeGreaterThan(before);
   });
 
   it('WS5 a browser that stops reading does not make the console buffer without limit', async () => {

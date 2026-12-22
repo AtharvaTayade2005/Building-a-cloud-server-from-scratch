@@ -1,4 +1,9 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { buildApp } from '../src/app.js';
+import { loadConfig } from '../src/config.js';
 import { newPassword, Stack } from './helpers.js';
 
 describe('login and sessions', () => {
@@ -20,6 +25,69 @@ describe('login and sessions', () => {
     expect(blocked.body.error.code).toBe('TOO_MANY_ATTEMPTS');
     now += 15 * 60_000 + 1;
     expect((await stack.client().login('admin', stack.adminPassword)).status).toBe(200);
+  });
+
+  it("failures from one address do not lock the user out from another", async () => {
+    const stack = await Stack.start({ env: { TRUST_PROXY: 'true' } });
+    const login = (from: string, password: string) =>
+      stack.client().request('POST', '/api/login', { username: 'admin', password }, { 'x-forwarded-for': from });
+    for (let i = 0; i < 10; i++) expect((await login('203.0.113.1', 'wrong-password')).status).toBe(401);
+    expect((await login('203.0.113.1', stack.adminPassword)).status).toBe(429);
+    expect((await login('203.0.113.2', stack.adminPassword)).status).toBe(200);
+  });
+
+  it('limits guessing one name from many addresses to 100 failures', async () => {
+    const stack = await Stack.start({ env: { TRUST_PROXY: 'true' } });
+    const login = (from: number, password: string) =>
+      stack.client().request('POST', '/api/login', { username: 'admin', password }, { 'x-forwarded-for': `203.0.113.${from}` });
+    // A successful login must not count towards the 100.
+    expect((await login(200, stack.adminPassword)).status).toBe(200);
+    for (let i = 0; i < 100; i++) expect((await login(Math.floor(i / 9), 'wrong-password')).status).toBe(401);
+    expect((await login(100, stack.adminPassword)).status).toBe(429);
+  });
+
+  it('never stores an unknown user name, which may be a mistyped password', async () => {
+    const stack = await Stack.start();
+    const admin = await stack.admin();
+    await stack.client().login('my-secret-passphrase', 'x');
+    const items = (await admin.get('/api/admin/audit?action=login&result=denied')).body.items;
+    expect(items).toMatchObject([{ actor: null, target: null, detail: 'unknown user name' }]);
+    expect(items[0].address).toBeTruthy();
+    expect(JSON.stringify(stack.db.prepare('SELECT * FROM audit_log').all())).not.toContain('my-secret-passphrase');
+    expect(stack.logs.join('\n')).not.toContain('my-secret-passphrase');
+  });
+
+  it('starts again after the first-password file was deleted, but not without any user', async () => {
+    const stack = await Stack.start();
+    const admin = await stack.admin();
+    delete stack.env['BOOTSTRAP_ADMIN_PASSWORD'];
+    await stack.restart({ BOOTSTRAP_ADMIN_PASSWORD_FILE: join(stack.dir, 'deleted-file') });
+    expect((await admin.get('/api/me')).status).toBe(200);
+
+    const empty = mkdtempSync(join(tmpdir(), 'console-empty-'));
+    try {
+      const config = loadConfig({ ...stack.env, DATA_DIR: empty });
+      await expect(buildApp(config, { log: () => {} })).rejects.toThrow('BOOTSTRAP_ADMIN_PASSWORD_FILE: the file cannot be read');
+    } finally {
+      rmSync(empty, { recursive: true, force: true });
+    }
+  });
+
+  it('serves the page for its own addresses, but 404 for a missing asset', async () => {
+    const web = mkdtempSync(join(tmpdir(), 'console-web-'));
+    try {
+      mkdirSync(join(web, 'assets'));
+      writeFileSync(join(web, 'index.html'), '<!doctype html><title>page</title>');
+      writeFileSync(join(web, 'assets', 'app-1.js'), 'export {};');
+      const stack = await Stack.start({ env: { WEB_DIR: web } });
+      const get = (path: string) => stack.client().get(path);
+      for (const path of ['/', '/vms', '/vms/abc/screen']) expect((await get(path)).text).toContain('<title>page');
+      expect((await get('/assets/app-1.js')).text).toBe('export {};');
+      const gone = await get('/assets/Screen-old.js');
+      expect([gone.status, gone.body.error.code]).toEqual([404, 'NOT_FOUND']);
+    } finally {
+      rmSync(web, { recursive: true, force: true });
+    }
   });
 
   it('blocks an address after 30 failures on different names', async () => {
@@ -117,7 +185,7 @@ describe('login and sessions', () => {
       const admin = await stack.admin();
       // The first entry could have been made up by the browser; the proxy adds the last one.
       await admin.request('POST', '/api/login', { username: 'nobody', password: 'wrong-password' }, { 'x-forwarded-for': '198.51.100.1, 203.0.113.9' });
-      const [entry] = (await admin.get('/api/admin/audit?actor=nobody')).body.items;
+      const [entry] = (await admin.get('/api/admin/audit?action=login&result=denied')).body.items;
       expect(entry.address).toBe(expected);
     }
   });

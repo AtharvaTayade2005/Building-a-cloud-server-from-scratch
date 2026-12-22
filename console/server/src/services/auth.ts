@@ -14,12 +14,16 @@ const WINDOW = 15 * 60_000;
 const TOUCH_EVERY = 60_000;
 
 export class AuthService {
+  /** Few tries per name *from one address*, so a stranger cannot lock the real user out. */
+  private readonly byNameAndAddress: RateLimiter;
+  /** A much higher limit per name, against guessing spread over many addresses. */
   private readonly byName: RateLimiter;
   private readonly byAddress: RateLimiter;
   private readonly passwordChanges: RateLimiter;
 
   constructor(private readonly ctx: Context) {
-    this.byName = new RateLimiter(10, WINDOW, ctx.now);
+    this.byNameAndAddress = new RateLimiter(10, WINDOW, ctx.now);
+    this.byName = new RateLimiter(100, WINDOW, ctx.now);
     this.byAddress = new RateLimiter(30, WINDOW, ctx.now);
     this.passwordChanges = new RateLimiter(10, WINDOW, ctx.now);
   }
@@ -36,8 +40,12 @@ export class AuthService {
     const { db, now } = this.ctx;
     const name = input.username.toLowerCase();
     const from = addressKey(input.address);
-    if (this.byName.isBlocked(name) || this.byAddress.isBlocked(from)) throw new AppError(429, 'TOO_MANY_ATTEMPTS');
+    const pair = `${name}|${from}`;
+    if (this.byNameAndAddress.isBlocked(pair) || this.byName.isBlocked(name) || this.byAddress.isBlocked(from)) {
+      throw new AppError(429, 'TOO_MANY_ATTEMPTS');
+    }
     // Counted before the slow password check, so parallel guesses cannot slip past the limit.
+    this.byNameAndAddress.hit(pair);
     this.byName.hit(name);
     this.byAddress.hit(from);
 
@@ -56,12 +64,16 @@ export class AuthService {
     if (!result) {
       // Recorded as about the account, not by it: its owner sees the attempt but not the other person's address.
       addAudit(db, {
-        at: now(), actorName: found?.username ?? input.username.slice(0, 32), action: 'login', targetType: 'user',
-        targetId: found?.username, targetOwnerId: found?.id, result: 'denied', address: input.address,
+        // An unknown name is not recorded: people sometimes type their password into the name field, and
+        // this log can never be edited.
+        at: now(), actorName: found?.username, action: 'login', targetType: 'user', targetId: found?.username,
+        targetOwnerId: found?.id, result: 'denied', address: input.address,
+        detail: found ? null : 'unknown user name',
       });
       throw new AppError(401, 'BAD_LOGIN');
     }
-    this.byName.reset(name);
+    this.byNameAndAddress.reset(pair);
+    this.byName.undo(name);
     this.byAddress.undo(from);
     return result;
   }
@@ -86,18 +98,18 @@ export class AuthService {
   }
 
   /** For an open VM screen: is the session still good? Does not count as activity. */
-  stillValid(sessionId: number): boolean {
+  stillValid(sessionId: number, userId: number): boolean {
     const { db, config, now } = this.ctx;
     const session = getSession(db, sessionId);
-    if (!session) return false;
+    if (!session || session.user_id !== userId) return false;
     const user = getUser(db, session.user_id);
     return !!user && !user.disabled && session.expires_at > now() && now() - session.last_seen_at <= config.sessionIdleMs;
   }
 
   /** Typing on a VM screen counts as using the session. */
-  keepAlive(sessionId: number): void {
+  keepAlive(sessionId: number, userId: number): void {
     const session = getSession(this.ctx.db, sessionId);
-    if (session && this.ctx.now() - session.last_seen_at >= TOUCH_EVERY) touchSession(this.ctx.db, sessionId, this.ctx.now());
+    if (session?.user_id === userId && this.ctx.now() - session.last_seen_at >= TOUCH_EVERY) touchSession(this.ctx.db, sessionId, this.ctx.now());
   }
 
   logout(sessionId: number): void {

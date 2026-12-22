@@ -68,7 +68,7 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
   try {
     if (countUsers(db) === 0) {
       if (!config.bootstrapAdminPassword) {
-        throw new ConfigError(['BOOTSTRAP_ADMIN_PASSWORD: is required while there are no users']);
+        throw new ConfigError([config.bootstrapAdminProblem ?? 'BOOTSTRAP_ADMIN_PASSWORD: is required while there are no users']);
       }
       const passwordHash = await hashPassword(config.bootstrapAdminPassword);
       insertUser(db, { username: config.bootstrapAdminUser, passwordHash, role: 'admin', limits: config.defaultLimits, now: now() });
@@ -139,7 +139,9 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
   else log('the web page is not built; serving the API only');
   fastify.setNotFoundHandler((req, reply) => {
     // The page handles its own addresses (/vms, /login, ...), so they all get index.html.
-    if (hasWeb && (req.method === 'GET' || req.method === 'HEAD') && !req.url.startsWith('/api/')) return reply.sendFile('index.html');
+    // Not for /assets/: after an update an old tab asks for files that are gone, and must be told so.
+    const page = !req.url.startsWith('/api/') && !req.url.startsWith('/assets/');
+    if (hasWeb && (req.method === 'GET' || req.method === 'HEAD') && page) return reply.sendFile('index.html');
     return reply.code(404).send(errorBody('NOT_FOUND'));
   });
 

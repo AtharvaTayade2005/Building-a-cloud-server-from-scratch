@@ -17,7 +17,7 @@ CREATE TABLE users (
   created_at INTEGER NOT NULL
 ) STRICT;
 CREATE TABLE sessions (
-  id INTEGER PRIMARY KEY,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,  -- an ended session's number is never given to someone else
   token_hash BLOB NOT NULL UNIQUE,
   user_id INTEGER NOT NULL REFERENCES users(id),
   created_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, expires_at INTEGER NOT NULL

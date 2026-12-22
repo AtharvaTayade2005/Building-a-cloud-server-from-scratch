@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ConfigError, loadConfig } from '../src/config.js';
 
@@ -61,6 +62,22 @@ describe('configuration', () => {
   it('lists all problems at once', () => {
     const message = problems({ PUBLIC_URL: 'https://a.example/path', VM_IPCONFIG: 'nonsense', CREATE_CONCURRENCY: '9', PVE_TEMPLATE_POOL: 'console' });
     for (const name of ['PUBLIC_URL', 'VM_IPCONFIG', 'CREATE_CONCURRENCY', 'PVE_TEMPLATE_POOL']) expect(message).toContain(name);
+  });
+
+  it('a problem with the first password is noted, not fatal by itself', () => {
+    const missing = load({ BOOTSTRAP_ADMIN_PASSWORD_FILE: '/gone' });
+    expect(missing.bootstrapAdminPassword).toBeUndefined();
+    expect(missing.bootstrapAdminProblem).toContain('BOOTSTRAP_ADMIN_PASSWORD_FILE');
+    const short = load({ BOOTSTRAP_ADMIN_PASSWORD: 'short' });
+    expect(short.bootstrapAdminPassword).toBeUndefined();
+    expect(short.bootstrapAdminProblem).toContain('BOOTSTRAP_ADMIN_PASSWORD');
+  });
+
+  it('.env.example has no comment after a value, so any line can be uncommented', () => {
+    const text = readFileSync(new URL('../../.env.example', import.meta.url), 'utf8');
+    const settings = text.split('\n').filter((l) => /^(# )?[A-Z_]+=/.test(l));
+    expect(settings.length).toBeGreaterThan(20);
+    expect(settings.filter((l) => l.replace(/^# /, '').includes('#'))).toEqual([]);
   });
 
   it('refuses a root token', () => {
