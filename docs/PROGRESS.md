@@ -493,3 +493,16 @@ installer by accident.
 | `lsblk` | `sda` 32G (LVM root 26.8G, swap 3.2G); `sr0` 10.1G is the DVD |
 
 The copy still calls itself `rocky-vm`, the same as VM 101. Next: clear the address and rename it.
+
+### Step 4.3c: Rename VM 9000's system and clear the copied address. 22 Dec 2026. **Passed**
+
+Commands (approved, VM 9000's console): `hostnamectl set-hostname rocky10-lab`;
+`nmcli con mod ens18 ipv4.method auto ipv4.addresses "" ipv4.gateway "" ipv4.dns ""`; `nmcli con down ens18`
+
+| Check | Result |
+|-------|--------|
+| `hostname` | `rocky10-lab` |
+| `nmcli -f ipv4 con show ens18` | method `auto`; addresses, gateway and DNS all empty |
+| `ip -br a` | no address on `ens18` |
+
+VM 101 was not changed: its network card stays disconnected and it still holds the hand-set address.
