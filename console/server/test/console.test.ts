@@ -74,6 +74,12 @@ describe('VM screen', () => {
     expect([res.status, res.body.error.code]).toEqual([409, 'WRONG_STATE']);
   });
 
+  it('limits screen tickets to 20 a minute', async () => {
+    const { bob, id } = await setup();
+    for (let i = 0; i < 20; i++) await ticket(bob, id);
+    expect((await bob.post(`/api/vms/${id}/console-ticket`)).status).toBe(429);
+  });
+
   it('closes when the VM is stopped', async () => {
     const { stack, bob, id } = await setup();
     const screen = await (await openScreen(stack, bob, id)).handshake();

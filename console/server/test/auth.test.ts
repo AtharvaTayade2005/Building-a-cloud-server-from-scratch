@@ -131,6 +131,14 @@ describe('login and sessions', () => {
     expect(items.find((e: { result: string }) => e.result === 'denied')).toMatchObject({ action: 'login', address: null });
   });
 
+  it('limits password changes to 10 in 15 minutes', async () => {
+    const stack = await Stack.start();
+    const admin = await stack.admin(); // one change already
+    const guess = () => admin.post('/api/me/password', { currentPassword: 'not-my-password', newPassword: newPassword() });
+    for (let i = 0; i < 9; i++) expect((await guess()).status).toBe(403);
+    expect((await guess()).status).toBe(429);
+  });
+
   it('health check works without a login, and unknown API paths give JSON 404', async () => {
     const stack = await Stack.start();
     expect((await stack.client().get('/healthz')).body).toEqual({ ok: true });
