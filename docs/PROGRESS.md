@@ -420,3 +420,9 @@ VM 101 did not shut down in time and HA force-killed it at 11:07:37. See the hea
 
 - The remaining planned address should be pve3's BMC (mapping recorded outside this file).
 - Before any power action: that BMC's web page must show its server as **off**.
+
+#### pve3's BMC shows its server off. 22 Dec 2026. **Passed**
+
+The BMC web page shows `Host Offline`. pve1 and pve4 are both running, so this server is pve3, which agrees
+with the elimination result. No power action taken yet. The page's address wasn't visible in the screenshot,
+so the author is to check it before powering on.
