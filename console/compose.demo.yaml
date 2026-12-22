@@ -38,7 +38,7 @@ services:
     depends_on:
       init: { condition: service_completed_successfully }
     volumes: [secrets:/secrets]
-    command: [node, sim/dist/cli.js, --port, "8006", --control-port, "8007", --token-file, /secrets/pve_token_secret, --clone-ms, "10000"]
+    command: [node, sim/dist/cli.js, --port, "8006", --control-port, "8007", --token-file, /secrets/pve_token_secret, --clone-ms, "10000", --status-lag-ms, "2000"]
     # The console shares this network namespace, so it reaches the simulator on loopback. Published here for that reason.
     ports: ["127.0.0.1:8080:8443"]
     healthcheck:
