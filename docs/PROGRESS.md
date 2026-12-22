@@ -467,3 +467,15 @@ Commands (approved, pve1): `qm clone 101 9000 --name rocky10-lab --full`, then
 - VM 9000 hasn't been started. It still holds VM 101's hand-set address, to be cleared inside the copy.
 - The cause of the earlier `rbd create` timeout is still not known.
 - `firewall=1` was dropped from the card: revisit when the Proxmox firewall is set up.
+
+### Step 4.3a: Attach the Rocky DVD to VM 9000. 22 Dec 2026. **Passed**
+
+Command (approved, pve1): `qm set 9000 --ide2 cephfs:iso/Rocky-10.3-x86_64-dvd1.iso,media=cdrom --boot order=scsi0`
+
+| Check | Result |
+|-------|--------|
+| `pvesm list cephfs --content iso` | the DVD ISO, 10823598080 bytes |
+| `qm config 9000` | `boot: order=scsi0`; `ide2` = the DVD; `net0` on `labnet`; `scsi0` = `vm-9000-disk-0` |
+
+The copied boot order tried the CD drive first. It's now the disk only, so the DVD can't start the Rocky
+installer by accident.
