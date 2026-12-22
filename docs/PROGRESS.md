@@ -371,4 +371,13 @@ VM 101 did not shut down in time and HA force-killed it at 11:07:37. Its disk ha
 - On 18 Dec, pve4's nic1 link was down from 11:34:58 to 11:42:47, and pve3's came up at 11:42:46. The same
   moment on two nodes suggests both use one switch that was off or disconnected for about 8 minutes.
 - pve1's current boot started on 21 Dec at about 12:43.
-- Open: the switch's make and model, and why pve1 restarted.
+- Open: the switch's make and model.
+
+### Finding: why pve1 restarted on 21 Dec. 22 Dec 2026. **Explained**
+
+- pve1's previous log ends at 12:45:00 with `Forward time jump detected!`, `pve-ha-crm: loop took too long
+  (199 seconds)` and `watchdog expired`. The next boot is stamped about 12:43, earlier than that last line.
+- The author confirmed setting pve1's clock by hand at that time (and changing pve1's root password).
+- Most likely cause: the forward clock change made the HA watchdog treat pve1 as frozen and reset it. HA then
+  recovered VM 101 on pve3, which explains the move that had no migration task.
+- Rule from now on: never set a node's clock by hand while HA is active.
