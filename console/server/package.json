@@ -1,6 +1,6 @@
 {
   "name": "@console/server", "version": "1.0.0", "private": true, "type": "module",
-  "scripts": { "build": "tsc -p tsconfig.json", "typecheck": "tsc -p tsconfig.json --noEmit", "test": "vitest run" },
+  "scripts": { "build": "tsc -p tsconfig.json", "typecheck": "tsc -p tsconfig.test.json", "test": "vitest run" },
   "dependencies": { "@fastify/cookie": "11.1.6", "@fastify/static": "11.0.0", "better-sqlite3": "13.2.0", "fastify": "5.12.10", "ws": "8.23.4", "zod": "4.6.7" },
   "devDependencies": { "@console/sim": "1.0.0", "@types/better-sqlite3": "9.6.0", "@types/ws": "8.18.2" }
 }

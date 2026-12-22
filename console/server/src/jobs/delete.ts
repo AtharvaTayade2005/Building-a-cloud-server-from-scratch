@@ -1,0 +1,50 @@
+// Delete: stop if running, destroy, and only report success once Proxmox says the number is free again.
+import type { JobRow } from '../db/jobs.js';
+import { getVm, type VmRow } from '../db/vms.js';
+import type { ErrorCode } from '../errors.js';
+import { PveUnreachable } from '../proxmox/client.js';
+import { finish } from './outcome.js';
+import { guard } from './power.js';
+import { describeError, JobFailure, MINUTE, retry, save, sleep, Stopped, Superseded, waitTask, type JobCtx } from './wait-task.js';
+
+/**
+ * Removes a VM the console made. Also used to clean up after a failed creation.
+ * Every turn of the loop checks everything again, so it can be repeated after a crash or a lost reply.
+ */
+export async function removeVm(ctx: JobCtx, job: JobRow, failure: ErrorCode): Promise<void> {
+  const deadline = ctx.now() + 30 * MINUTE;
+  const vmid = (getVm(ctx.db, job.vm_id) as VmRow).vmid;
+  const isGone = () => retry(ctx, deadline, () => ctx.client.isVmidFree(vmid));
+  for (let actions = 0; actions < 5; ) {
+    if (job.upid) {
+      const result = await waitTask(ctx, job.upid, deadline);
+      save(ctx, job, { upid: null, submitted_at: null });
+      if (!result?.ok && !(await isGone())) throw new JobFailure(failure, result?.exit ?? 'Proxmox did not finish in time.');
+    }
+    if (await isGone()) return;
+    const vm = await guard(ctx, job, deadline);
+    save(ctx, job, { submitted_at: ctx.now() });
+    try {
+      const upid = vm.status === 'running' ? await ctx.client.stop(vm) : await ctx.client.destroy(vm);
+      save(ctx, job, { upid, node: vm.node });
+      actions += 1;
+    } catch (err) {
+      if (!(err instanceof PveUnreachable) || ctx.now() >= deadline) throw err;
+      await sleep(ctx, ctx.config.timing.taskPollMs);
+    }
+  }
+  throw new JobFailure(failure, 'The VM is still there after several attempts.');
+}
+
+export async function advanceDelete(ctx: JobCtx, job: JobRow): Promise<void> {
+  ctx.hub.closeByVm(job.vm_id);
+  try {
+    await removeVm(ctx, job, 'DELETE_FAILED');
+  } catch (err) {
+    if (err instanceof Stopped || err instanceof Superseded || ctx.signal.aborted) throw err;
+    const error = describeError(ctx, err, 'DELETE_FAILED');
+    finish(ctx, job, { state: 'delete_failed', vmError: error, jobError: error });
+    return;
+  }
+  finish(ctx, job, { state: 'deleted' });
+}

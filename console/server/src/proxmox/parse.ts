@@ -1,0 +1,56 @@
+// Small readers for Proxmox's "key=value,key=value" strings.
+import type { VmConfig } from './types.js';
+
+export function parseNet(value: string): { model: string; bridge?: string } {
+  let model = '';
+  let bridge: string | undefined;
+  for (const [i, part] of value.split(',').entries()) {
+    const [key = '', v] = part.split('=');
+    if (key === 'bridge') bridge = v;
+    else if (key === 'model') model = v ?? '';
+    else if (i === 0) model = key;
+  }
+  return bridge === undefined ? { model } : { model, bridge };
+}
+
+export function listNets(c: VmConfig): { name: string; model: string; bridge?: string }[] {
+  return Object.keys(c)
+    .filter((k) => /^net\d+$/.test(k))
+    .map((name) => ({ name, ...parseNet(String(c[name])) }));
+}
+
+export interface Disk {
+  name: string;
+  storage: string;
+  sizeGb: number;
+  isCdrom: boolean;
+  isCloudInit: boolean;
+}
+
+const UNIT_GB: Record<string, number> = { '': 1 / 1024 ** 3, K: 1 / 1024 ** 2, M: 1 / 1024, G: 1, T: 1024 };
+
+export function findDisks(c: VmConfig): Disk[] {
+  const disks: Disk[] = [];
+  for (const [name, raw] of Object.entries(c)) {
+    if (!/^(scsi|virtio|sata|ide|efidisk|tpmstate|unused)\d+$/.test(name)) continue;
+    const value = String(raw);
+    const volume = value.split(',')[0] ?? '';
+    const size = /(?:^|,)size=(\d+(?:\.\d+)?)([KMGT]?)(?:,|$)/.exec(value);
+    disks.push({
+      name,
+      storage: volume.includes(':') ? (volume.split(':')[0] as string) : '',
+      sizeGb: size ? Number(size[1]) * (UNIT_GB[size[2] ?? ''] as number) : 0,
+      isCdrom: /(^|,)media=cdrom(,|$)/.test(value),
+      isCloudInit: volume.includes('cloudinit'),
+    });
+  }
+  return disks;
+}
+
+/** Disks that hold data, as opposed to CD drives and the cloud-init drive. */
+export const dataDisks = (c: VmConfig) => findDisks(c).filter((d) => !d.isCdrom && !d.isCloudInit);
+
+/** Proxmox wants SSH keys URL-encoded inside the (already encoded) form body. */
+export const encodeSshKeys = (keys: string) => encodeURIComponent(keys);
+
+export const taskSucceeded = (exit: string) => exit === 'OK' || /^WARNINGS: \d+$/.test(exit);

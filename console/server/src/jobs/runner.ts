@@ -1,0 +1,91 @@
+// Runs jobs in two lanes: creations (slow, few at once) and power/delete (quick). Everything a job needs to
+// continue is in the database, so stopping the console at any moment is safe.
+import type { Context } from '../context.js';
+import { claimJob, queuedJobs, runningJobs, type JobRow } from '../db/jobs.js';
+import { setVmState } from '../db/vms.js';
+import type { TemplateService } from '../services/templates.js';
+import { advanceCreate } from './create.js';
+import { advanceDelete } from './delete.js';
+import { advanceStart, advanceStop } from './power.js';
+import { Stopped, Superseded, type JobCtx } from './wait-task.js';
+
+const POWER_LANE = 4;
+
+function mutex(): () => Promise<() => void> {
+  let tail: Promise<void> = Promise.resolve();
+  return () => {
+    let release!: () => void;
+    const previous = tail;
+    tail = new Promise<void>((resolve) => (release = resolve));
+    return previous.then(() => release);
+  };
+}
+
+export class JobRunner {
+  private readonly stopping = new AbortController();
+  private readonly active = new Map<number, Promise<void>>();
+  private readonly lanes = { create: 0, power: 0 };
+  private readonly jobCtx: JobCtx;
+  private started = false;
+  private scheduled = false;
+
+  constructor(private readonly ctx: Context, templates: TemplateService) {
+    this.jobCtx = { ...ctx, templates, signal: this.stopping.signal, cloneLock: mutex() };
+  }
+
+  start(): void {
+    this.started = true;
+    // Jobs that were running go on first, before anything new is taken from the queue.
+    for (const job of runningJobs(this.ctx.db)) this.launch(job);
+    this.wake();
+  }
+
+  wake(): void {
+    if (!this.started || this.scheduled) return;
+    this.scheduled = true;
+    setImmediate(() => {
+      this.scheduled = false;
+      if (!this.stopping.signal.aborted) this.schedule();
+    });
+  }
+
+  private schedule(): void {
+    const { db, now, config } = this.ctx;
+    for (const job of queuedJobs(db)) {
+      const create = job.kind === 'create';
+      if (create ? this.lanes.create >= config.createConcurrency : this.lanes.power >= POWER_LANE) continue;
+      const claimed = db.transaction(() => {
+        if (!claimJob(db, job.id, now())) return false;
+        if (create) setVmState(db, job.vm_id, 'creating', now());
+        return true;
+      }).immediate();
+      if (claimed) this.launch({ ...job, status: 'running', started_at: now() });
+    }
+  }
+
+  private launch(job: JobRow): void {
+    const lane = job.kind === 'create' ? 'create' : 'power';
+    this.lanes[lane] += 1;
+    const advance = { create: advanceCreate, start: advanceStart, stop: advanceStop, delete: advanceDelete }[job.kind];
+    const run = advance(this.jobCtx, job)
+      .catch((err: unknown) => {
+        if (err instanceof Stopped || err instanceof Superseded || this.stopping.signal.aborted) return;
+        // One broken job must not stop the others. It stays "running" and is retried after a restart.
+        this.ctx.log(`job ${job.id} crashed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);
+      })
+      .finally(() => {
+        this.lanes[lane] -= 1;
+        this.active.delete(job.id);
+        this.wake();
+      });
+    this.active.set(job.id, run);
+  }
+
+  /** No new steps. Waits briefly so a reply that is on its way still gets saved. */
+  async stop(graceMs = 5000): Promise<void> {
+    this.stopping.abort();
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([Promise.allSettled(this.active.values()), new Promise((r) => (timer = setTimeout(r, graceMs)))]);
+    clearTimeout(timer);
+  }
+}
