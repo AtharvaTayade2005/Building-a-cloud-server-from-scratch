@@ -11,7 +11,7 @@ import { gb } from '../format.ts';
 import { usePolling } from '../usePolling.ts';
 
 type Dialog = { kind: 'create' } | { kind: 'limits' | 'role' | 'disable' | 'enable' | 'reset'; user: AdminUser } | null;
-const START: Limits = { vms: 2, cores: 4, memoryMb: 8192, diskGb: 100 };
+const START: Limits = { vms: 2, cores: 4, memoryMb: 8192, diskGb: 100, snapshots: 4, backups: 2 };
 
 function LimitFields({ value, onChange }: { value: Limits; onChange(v: Limits): void }) {
   const field = (key: keyof Limits, label: string, factor = 1) => (

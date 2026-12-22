@@ -31,6 +31,7 @@ export const ERROR_MESSAGES = {
   TOO_MANY_SCREENS: 'Too many VM screens are open. Close one first.',
   PROXMOX_UNREACHABLE: 'The virtualisation cluster cannot be reached at the moment.',
   PROXMOX_ERROR: 'The virtualisation cluster refused the request.',
+  MISSING_PERMISSION: "The console's Proxmox token is not allowed to do this.",
   // Jobs and VMs
   OWNER_DISABLED: 'The account that owns this VM is disabled.',
   CLONE_FAILED: 'Copying the template failed.',
@@ -49,6 +50,8 @@ export const ERROR_MESSAGES = {
   SECRET_LOST: "The saved login password can no longer be read (the console's secret key changed).",
   NOT_OUR_VM: 'The console could not confirm that this VM is one it created, so it did not touch it.',
   NOT_FOUND_IN_PROXMOX: 'The VM was not found on the cluster. An administrator has to check.',
+  SIZE_MISMATCH: "The VM's processors or memory differ from what the console allows.",
+  ACTION_UNKNOWN: 'The console cannot tell whether this happened.',
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_MESSAGES;

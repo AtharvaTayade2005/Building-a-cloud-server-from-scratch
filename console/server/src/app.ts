@@ -17,6 +17,7 @@ import { countUsers, insertUser } from './db/users.js';
 import { AppError, ERROR_MESSAGES, type ErrorCode } from './errors.js';
 import { JobRunner } from './jobs/runner.js';
 import { clientFor, PveError, PveUnreachable } from './proxmox/client.js';
+import { GuardError } from './proxmox/guard.js';
 import { adminRoutes } from './routes/admin.js';
 import { authRoutes } from './routes/auth.js';
 import { miscRoutes } from './routes/misc.js';
@@ -123,7 +124,11 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
   fastify.setErrorHandler((err: FastifyError, req, reply) => {
     if (err instanceof AppError) return reply.code(err.status).send(errorBody(err.code, err.message, err.detail));
     if (err instanceof PveUnreachable) return reply.code(502).send(errorBody('PROXMOX_UNREACHABLE'));
-    if (err instanceof PveError) return reply.code(502).send(errorBody('PROXMOX_ERROR', undefined, redact(err.pveMessage, secrets)));
+    if (err instanceof PveError) {
+      const code = err.status === 403 ? 'MISSING_PERMISSION' : 'PROXMOX_ERROR';
+      return reply.code(502).send(errorBody(code, undefined, redact(err.pveMessage, secrets)));
+    }
+    if (err instanceof GuardError) return reply.code(409).send(errorBody('NOT_OUR_VM'));
     if (err.statusCode && err.statusCode >= 400 && err.statusCode < 500) return reply.code(err.statusCode).send(errorBody('INVALID_INPUT'));
     log(`request ${req.id} failed: ${err.stack ?? err.message}`);
     return reply.code(500).send(errorBody('INTERNAL', undefined, `Request ${req.id}`));

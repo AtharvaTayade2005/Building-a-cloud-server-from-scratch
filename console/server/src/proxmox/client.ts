@@ -260,8 +260,9 @@ export class ProxmoxClient {
     }
   }
 
-  async getConfig(node: string, vmid: number): Promise<VmConfig> {
-    return (await this.get(`/nodes/${enc(node)}/qemu/${vmid}/config`, { current: '1' })) as VmConfig;
+  /** The settings in force now or, with `pending`, as they will be after the next start. */
+  async getConfig(node: string, vmid: number, pending = false): Promise<VmConfig> {
+    return (await this.get(`/nodes/${enc(node)}/qemu/${vmid}/config`, pending ? undefined : { current: '1' })) as VmConfig;
   }
 
   async taskStatus(upid: string): Promise<{ running: boolean; exitstatus?: string }> {

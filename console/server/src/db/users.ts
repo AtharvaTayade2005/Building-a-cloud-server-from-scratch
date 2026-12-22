@@ -12,6 +12,8 @@ export interface UserRow {
   max_cores: number;
   max_memory_mb: number;
   max_disk_gb: number;
+  max_snapshots: number;
+  max_backups: number;
   created_at: number;
 }
 
@@ -24,11 +26,14 @@ export const countUsers = (db: Database) => (db.prepare('SELECT count(*) AS n FR
 export function insertUser(db: Database, u: { username: string; passwordHash: string; role: Role; limits: Limits; now: number }): number {
   const r = db
     .prepare(
-      `INSERT INTO users (username, password_hash, role, max_vms, max_cores, max_memory_mb, max_disk_gb, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO users (username, password_hash, role, max_vms, max_cores, max_memory_mb, max_disk_gb, max_snapshots,
+         max_backups, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .run(u.username, u.passwordHash, u.role, u.limits.vms, u.limits.cores, u.limits.memoryMb, u.limits.diskGb, u.now);
+    .run(u.username, u.passwordHash, u.role, u.limits.vms, u.limits.cores, u.limits.memoryMb, u.limits.diskGb, u.limits.snapshots, u.limits.backups, u.now);
   return Number(r.lastInsertRowid);
 }
 
-export const limitsOf = (u: UserRow): Limits => ({ vms: u.max_vms, cores: u.max_cores, memoryMb: u.max_memory_mb, diskGb: u.max_disk_gb });
+export const limitsOf = (u: UserRow): Limits => ({
+  vms: u.max_vms, cores: u.max_cores, memoryMb: u.max_memory_mb, diskGb: u.max_disk_gb, snapshots: u.max_snapshots, backups: u.max_backups,
+});

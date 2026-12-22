@@ -6,12 +6,13 @@ import type { Context } from '../context.js';
 import { addAudit } from '../db/audit.js';
 import { activeJob, finishJob, getJob, getSetting, insertJob, latestJob, queuePosition, setSetting, type JobRow } from '../db/jobs.js';
 import { getTemplate } from '../db/templates.js';
-import { getUser, limitsOf, type UserRow } from '../db/users.js';
-import { getVm, insertVm, setVmState, usageOf, vmidInUse, type VmRow } from '../db/vms.js';
+import { getUser, type UserRow } from '../db/users.js';
+import { getVm, insertVm, setVmState, vmidInUse, type VmRow } from '../db/vms.js';
 import { AppError, messageFor, STEP_LABELS } from '../errors.js';
 import { RateLimiter } from '../security/rate-limit.js';
 import { seal } from '../security/secretbox.js';
 import { SIZES } from '../sizes.js';
+import { requireQuota } from './quota.js';
 
 /** The next free VM number. Numbers rotate, so a freed one is reused as late as possible. */
 export function pickVmid(ctx: Pick<Context, 'db' | 'config'>): number {
@@ -104,19 +105,7 @@ export class VmService {
         .prepare("SELECT 1 FROM vms WHERE owner_id = ? AND name = ? AND state NOT IN ('deleted','create_failed')")
         .get(fresh.id, input.name);
       if (taken) throw new AppError(409, 'NAME_TAKEN');
-      const used = usageOf(db, fresh.id);
-      const limits = limitsOf(fresh);
-      const checks = [
-        ['VMs', used.vms + 1, limits.vms],
-        ['vCPUs', used.cores + size.cores, limits.cores],
-        ['MB of memory', used.memoryMb + size.memoryMb, limits.memoryMb],
-        ['GB of disk', used.diskGb + size.diskGb, limits.diskGb],
-      ] as const;
-      for (const [what, wanted, max] of checks) {
-        if (wanted > max) {
-          throw new AppError(409, 'QUOTA_EXCEEDED', undefined, `This needs ${wanted} ${what}; your limit is ${max}.`);
-        }
-      }
+      requireQuota(db, fresh, { vms: 1, cores: size.cores, memoryMb: size.memoryMb, diskGb: size.diskGb });
       const id = insertVm(db, {
         public_id: publicId, owner_id: fresh.id, vmid: pickVmid(this.ctx), name: input.name, template_id: template.id,
         size: input.size, cores: size.cores, memory_mb: size.memoryMb, disk_gb: size.diskGb, created_at: now(),

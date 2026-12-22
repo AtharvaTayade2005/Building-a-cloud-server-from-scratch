@@ -9,7 +9,7 @@ export type JobKind = 'create' | 'start' | 'stop' | 'delete';
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 export type AuditResult = 'ok' | 'denied' | 'failed';
 
-export interface Limits { vms: number; cores: number; memoryMb: number; diskGb: number }
+export interface Limits { vms: number; cores: number; memoryMb: number; diskGb: number; snapshots: number; backups: number }
 export interface ErrorInfo { code: string; message: string; detail?: string }
 export interface ApiErrorBody { error: ErrorInfo }
 

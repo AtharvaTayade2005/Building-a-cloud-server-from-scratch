@@ -8,7 +8,7 @@ import type { Actor } from '../services/users.js';
 import { empty, pageQuery, parse, route, type Authed, type RouteDeps } from './route.js';
 
 const count = z.number().int().min(0).max(10_000_000);
-const limits = z.strictObject({ vms: count, cores: count, memoryMb: count, diskGb: count });
+const limits = z.strictObject({ vms: count, cores: count, memoryMb: count, diskGb: count, snapshots: count, backups: count });
 const role = z.enum(['admin', 'user']);
 const createUser = z.strictObject({ username: z.string().regex(/^[a-z][a-z0-9_.-]{1,31}$/i), role, limits: limits.optional() });
 const patchUser = z.union([z.strictObject({ disabled: z.boolean() }), z.strictObject({ role }), z.strictObject({ limits })]);

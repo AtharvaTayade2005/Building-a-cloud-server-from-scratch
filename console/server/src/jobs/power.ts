@@ -4,7 +4,7 @@ import { getUser } from '../db/users.js';
 import { getVm, type VmRow } from '../db/vms.js';
 import { PveUnreachable } from '../proxmox/client.js';
 import { assertManaged, type ManagedVm } from '../proxmox/guard.js';
-import { listNets } from '../proxmox/parse.js';
+import { coresOf, listNets, memoryMb } from '../proxmox/parse.js';
 import { finish } from './outcome.js';
 import {
   describeError, JobFailure, MINUTE, retry, save, sleep, Stopped, Superseded, transientRead, waitTask, type JobCtx,
@@ -13,11 +13,23 @@ import {
 export const guard = (ctx: JobCtx, job: JobRow, deadline: number): Promise<ManagedVm> =>
   retry(ctx, deadline, () => assertManaged(ctx, job.vm_id));
 
-export async function requireAllowedNetwork(ctx: JobCtx, job: JobRow, deadline: number): Promise<void> {
+/**
+ * Run before anything that starts the VM. Both the settings in force and the pending ones must have every
+ * network card on the allowed network, and no more processors or memory than the owner's VM was given.
+ */
+export async function requireSafeConfig(ctx: JobCtx, job: JobRow, deadline: number): Promise<void> {
   const vm = await guard(ctx, job, deadline);
-  const nets = listNets(await retry(ctx, deadline, () => ctx.client.getConfig(vm.node, vm.vmid)));
-  if (nets.length === 0 || nets.some((n) => n.bridge !== ctx.config.vmNetwork)) {
-    throw new JobFailure('NETWORK_NOT_ALLOWED', nets.map((n) => `${n.name}: ${n.bridge ?? 'none'}`).join(', '));
+  const row = getVm(ctx.db, job.vm_id) as VmRow;
+  for (const pending of [false, true]) {
+    const config = await retry(ctx, deadline, () => ctx.client.getConfig(vm.node, vm.vmid, pending));
+    const nets = listNets(config);
+    if (nets.length === 0 || nets.some((n) => n.bridge !== ctx.config.vmNetwork)) {
+      throw new JobFailure('NETWORK_NOT_ALLOWED', nets.map((n) => `${n.name}: ${n.bridge ?? 'none'}`).join(', '));
+    }
+    const [cores, memory] = [coresOf(config), memoryMb(config)];
+    if (!(cores <= row.cores && memory <= row.memory_mb)) {
+      throw new JobFailure('SIZE_MISMATCH', `Proxmox has ${cores} vCPU and ${memory} MB; allowed are ${row.cores} and ${row.memory_mb}.`);
+    }
   }
 }
 
@@ -37,7 +49,7 @@ export async function runStart(ctx: JobCtx, job: JobRow): Promise<void> {
       if (getUser(ctx.db, row.owner_id)?.disabled) throw new JobFailure('OWNER_DISABLED');
     };
     owner();
-    await requireAllowedNetwork(ctx, job, deadline);
+    await requireSafeConfig(ctx, job, deadline);
     const vm = await guard(ctx, job, deadline);
     if (vm.status === 'running') return;
     owner();

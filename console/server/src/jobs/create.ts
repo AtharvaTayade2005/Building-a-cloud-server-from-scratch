@@ -7,12 +7,12 @@ import { getVm, type VmRow } from '../db/vms.js';
 import type { ErrorCode } from '../errors.js';
 import { PveError, PveUnreachable } from '../proxmox/client.js';
 import { markerFor } from '../proxmox/guard.js';
-import { dataDisks, encodeSshKeys, listNets } from '../proxmox/parse.js';
+import { dataDisks, encodeSshKeys, listNets, memoryMb } from '../proxmox/parse.js';
 import { open } from '../security/secretbox.js';
 import { pickVmid } from '../services/vms.js';
 import { removeVm } from './delete.js';
 import { finish } from './outcome.js';
-import { guard, requireAllowedNetwork, runStart } from './power.js';
+import { guard, requireSafeConfig, runStart } from './power.js';
 import { isFinishedClone, NeverStarted, reconcile, rememberCloneTask, Unknown } from './reconcile.js';
 import {
   check, describeError, JobFailure, MINUTE, retry, save, sleep, Stopped, Superseded, transientWrite, waitTask, type JobCtx,
@@ -179,14 +179,14 @@ async function resize(ctx: JobCtx, job: JobRow): Promise<void> {
 async function verify(ctx: JobCtx, job: JobRow): Promise<void> {
   const deadline = ctx.now() + 5 * MINUTE;
   const row = vmRow(ctx, job);
-  await requireAllowedNetwork(ctx, job, deadline);
+  await requireSafeConfig(ctx, job, deadline);
   const vm = await guard(ctx, job, deadline);
   const c = await retry(ctx, deadline, () => ctx.client.getConfig(vm.node, vm.vmid));
   const disks = dataDisks(c);
   const wrong = [
     Number(c['cores']) !== row.cores && 'vCPUs',
     Number(c['sockets'] ?? 1) !== 1 && 'sockets',
-    Number(c['memory']) !== row.memory_mb && 'memory',
+    memoryMb(c) !== row.memory_mb && 'memory',
     (disks.length !== 1 || disks[0]?.sizeGb !== row.disk_gb) && 'disks',
     listNets(c).length !== 1 && 'network cards',
   ].filter(Boolean);

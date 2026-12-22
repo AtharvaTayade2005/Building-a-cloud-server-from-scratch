@@ -9,7 +9,12 @@ import { advanceDelete } from './delete.js';
 import { advanceStart, advanceStop } from './power.js';
 import { Stopped, Superseded, type JobCtx } from './wait-task.js';
 
+type Lane = 'create' | 'power' | 'slow';
+
 const POWER_LANE = 4;
+/** Storage work that can take hours. One at a time, so it never holds up Start and Stop. */
+const SLOW_KINDS: ReadonlySet<string> = new Set(['backup_create', 'restore', 'rollback']);
+const laneOf = (kind: string): Lane => (kind === 'create' ? 'create' : SLOW_KINDS.has(kind) ? 'slow' : 'power');
 
 function mutex(): () => Promise<() => void> {
   let tail: Promise<void> = Promise.resolve();
@@ -24,7 +29,7 @@ function mutex(): () => Promise<() => void> {
 export class JobRunner {
   private readonly stopping = new AbortController();
   private readonly active = new Map<number, Promise<void>>();
-  private readonly lanes = { create: 0, power: 0 };
+  private readonly lanes: Record<Lane, number> = { create: 0, power: 0, slow: 0 };
   private readonly jobCtx: JobCtx;
   private started = false;
   private scheduled = false;
@@ -53,7 +58,9 @@ export class JobRunner {
     const { db, now, config } = this.ctx;
     for (const job of queuedJobs(db)) {
       const create = job.kind === 'create';
-      if (create ? this.lanes.create >= config.createConcurrency : this.lanes.power >= POWER_LANE) continue;
+      const lane = laneOf(job.kind);
+      const room = { create: config.createConcurrency, power: POWER_LANE, slow: 1 }[lane];
+      if (this.lanes[lane] >= room) continue;
       const claimed = db.transaction(() => {
         if (!claimJob(db, job.id, now())) return false;
         if (create) setVmState(db, job.vm_id, 'creating', now());
@@ -64,7 +71,7 @@ export class JobRunner {
   }
 
   private launch(job: JobRow): void {
-    const lane = job.kind === 'create' ? 'create' : 'power';
+    const lane = laneOf(job.kind);
     this.lanes[lane] += 1;
     const advance = { create: advanceCreate, start: advanceStart, stop: advanceStop, delete: advanceDelete }[job.kind];
     const run = advance(this.jobCtx, job)

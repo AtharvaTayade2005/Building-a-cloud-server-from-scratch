@@ -1,6 +1,8 @@
 // The database layout. Kept in a .ts file so the compiler carries it into dist/ with the code.
+// SCHEMA is version 1 and never changes. Later versions are migrations, so a new database and an upgraded one
+// take the same path.
 // Times are milliseconds since 1970.
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export const SCHEMA = `
 CREATE TABLE users (
@@ -84,5 +86,58 @@ CREATE INDEX audit_owner ON audit_log(target_owner_id, id);
 CREATE TRIGGER audit_no_update BEFORE UPDATE ON audit_log BEGIN SELECT RAISE(ABORT,'audit_log is append-only'); END;
 CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit_log BEGIN SELECT RAISE(ABORT,'audit_log is append-only'); END;
 CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;  -- last_vmid
-PRAGMA user_version = ${SCHEMA_VERSION};
+PRAGMA user_version = 1;
 `;
+
+// jobs is rebuilt only to drop the CHECK on kind, so that new kinds of job don't need another rebuild.
+const V1_TO_V2 = `
+ALTER TABLE users ADD COLUMN max_snapshots INTEGER NOT NULL DEFAULT 4 CHECK (max_snapshots >= 0);
+ALTER TABLE users ADD COLUMN max_backups INTEGER NOT NULL DEFAULT 2 CHECK (max_backups >= 0);
+ALTER TABLE vms ADD COLUMN paused INTEGER NOT NULL DEFAULT 0 CHECK (paused IN (0,1));
+ALTER TABLE vms ADD COLUMN start_at_boot INTEGER NOT NULL DEFAULT 0 CHECK (start_at_boot IN (0,1));
+ALTER TABLE vms ADD COLUMN notes TEXT NOT NULL DEFAULT '';
+ALTER TABLE vms ADD COLUMN tags TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE vms ADD COLUMN firewall TEXT;              -- JSON {enabled, rules}; NULL = never used
+CREATE TABLE snapshots (
+  id INTEGER PRIMARY KEY, public_id TEXT NOT NULL UNIQUE, vm_id INTEGER NOT NULL REFERENCES vms(id),
+  pve_name TEXT NOT NULL, label TEXT NOT NULL, disk_gb INTEGER NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('working','ready','unknown')), created_at INTEGER NOT NULL,
+  UNIQUE (vm_id, pve_name)
+) STRICT;
+CREATE TABLE backups (
+  id INTEGER PRIMARY KEY, public_id TEXT NOT NULL UNIQUE, vm_id INTEGER NOT NULL REFERENCES vms(id),
+  storage TEXT NOT NULL, volid TEXT UNIQUE, label TEXT NOT NULL, disk_gb INTEGER NOT NULL,
+  disks TEXT NOT NULL, size_bytes INTEGER,             -- disks: JSON names, e.g. ["scsi0","scsi1"]
+  state TEXT NOT NULL CHECK (state IN ('working','ready','unknown')), created_at INTEGER NOT NULL
+) STRICT;
+CREATE TABLE ssh_keys (
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), name TEXT NOT NULL COLLATE NOCASE,
+  public_key TEXT NOT NULL, fingerprint TEXT NOT NULL, created_at INTEGER NOT NULL, UNIQUE (user_id, name)
+) STRICT;
+CREATE TABLE jobs_new (
+  id INTEGER PRIMARY KEY,
+  vm_id INTEGER NOT NULL REFERENCES vms(id),
+  requested_by INTEGER NOT NULL REFERENCES users(id),
+  kind TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('queued','running','succeeded','failed','cancelled')),
+  step TEXT NOT NULL,
+  percent REAL,
+  submitted_at INTEGER,          -- intent written BEFORE a Proxmox call that starts a task
+  upid TEXT, node TEXT,
+  baseline_upids TEXT,           -- JSON array, clone only
+  secret BLOB,                   -- AES-256-GCM; NULL when status is final
+  options TEXT NOT NULL DEFAULT '{}',  -- non-secret JSON
+  failed_step TEXT, error_code TEXT, error_detail TEXT,
+  created_at INTEGER NOT NULL, started_at INTEGER, finished_at INTEGER,
+  CHECK (status IN ('queued','running') OR secret IS NULL)
+) STRICT;
+INSERT INTO jobs_new SELECT * FROM jobs;
+DROP TABLE jobs;
+ALTER TABLE jobs_new RENAME TO jobs;
+CREATE UNIQUE INDEX jobs_one_active ON jobs(vm_id) WHERE status IN ('queued','running');
+CREATE UNIQUE INDEX jobs_upid ON jobs(upid) WHERE upid IS NOT NULL;
+PRAGMA user_version = 2;
+`;
+
+/** MIGRATIONS[n - 1] takes the database from version n to n + 1. */
+export const MIGRATIONS: readonly string[] = [V1_TO_V2];

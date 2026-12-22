@@ -48,6 +48,9 @@ export const NEXT_STEP: Record<string, string> = {
   DELETE_FAILED: 'An admin needs to retry the deletion.',
   NOT_OUR_VM: 'The console could not prove this VM is its own, so it changed nothing. Tell an admin.',
   SECRET_LOST: 'Launch it again and type the VM password again.',
+  MISSING_PERMISSION: 'An admin should run the preflight check.',
+  SIZE_MISMATCH: 'Choose "Change size" to set them again.',
+  ACTION_UNKNOWN: 'Look at the VM, then try again if needed.',
   NOT_FOUND_IN_PROXMOX: 'It may have been removed directly in Proxmox. Ask an admin.',
 };
 

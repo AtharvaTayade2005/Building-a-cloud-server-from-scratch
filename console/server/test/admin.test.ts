@@ -24,7 +24,7 @@ describe('administration', () => {
     const admin = await stack.admin();
     const first = await admin.post('/api/admin/users', { username: 'dana', role: 'user' });
     expect(first.body.temporaryPassword.length).toBeGreaterThanOrEqual(12);
-    expect(first.body.user).toMatchObject({ mustChangePassword: true, limits: { vms: 2, cores: 4, memoryMb: 8192, diskGb: 100 } });
+    expect(first.body.user).toMatchObject({ mustChangePassword: true, limits: { vms: 2, cores: 4, memoryMb: 8192, diskGb: 100, snapshots: 4, backups: 2 } });
     expect((await admin.post('/api/admin/users', { username: 'DANA', role: 'user' })).body.error.code).toBe('NAME_TAKEN');
     expect((await admin.patch('/api/admin/users/999', { disabled: true })).status).toBe(404);
     expect((await admin.patch(`/api/admin/users/${admin.userId}`, { disabled: false, role: 'user' })).status).toBe(400);

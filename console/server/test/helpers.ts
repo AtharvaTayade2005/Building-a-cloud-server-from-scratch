@@ -199,12 +199,12 @@ export class Stack {
 
   /** The administrator starts with the normal default limits; some tests need more VMs. */
   async raiseLimits(admin: Client): Promise<void> {
-    const limits = { vms: 10, cores: 40, memoryMb: 100_000, diskGb: 2000 };
+    const limits = { vms: 10, cores: 40, memoryMb: 100_000, diskGb: 2000, snapshots: 40, backups: 40 };
     expect((await admin.patch(`/api/admin/users/${admin.userId}`, { limits })).status).toBe(200);
   }
 
   async user(admin: Client, username: string, limits?: Partial<Limits>, role: Role = 'user'): Promise<Client> {
-    const full = { vms: 10, cores: 40, memoryMb: 100_000, diskGb: 2000, ...limits };
+    const full = { vms: 10, cores: 40, memoryMb: 100_000, diskGb: 2000, snapshots: 40, backups: 40, ...limits };
     const created = await admin.post<CreatedUser>('/api/admin/users', { username, role, limits: full });
     expect(created.status, created.text).toBe(201);
     const client = this.client();

@@ -99,6 +99,7 @@ export function describeError(ctx: JobCtx, err: unknown, fallback: ErrorCode): {
   if (err instanceof AppError) return { code: err.code, detail: err.detail ?? null };
   if (err instanceof PveError) {
     const detail = [err.pveMessage, ...Object.entries(err.fieldErrors).map(([k, v]) => `${k}: ${v}`)].join('; ');
+    if (err.status === 403) return { code: 'MISSING_PERMISSION', detail };
     return { code: /is locked/.test(err.pveMessage) ? 'VM_LOCKED' : fallback, detail };
   }
   // The network error names the management address, which students must not see: log it, don't show it.

@@ -128,9 +128,9 @@ export class UserService {
     db.transaction(() => {
       this.requireAdmin(actor);
       const target = this.target(id);
-      db.prepare('UPDATE users SET max_vms = ?, max_cores = ?, max_memory_mb = ?, max_disk_gb = ? WHERE id = ?').run(
-        limits.vms, limits.cores, limits.memoryMb, limits.diskGb, id,
-      );
+      db.prepare(
+        'UPDATE users SET max_vms = ?, max_cores = ?, max_memory_mb = ?, max_disk_gb = ?, max_snapshots = ?, max_backups = ? WHERE id = ?',
+      ).run(limits.vms, limits.cores, limits.memoryMb, limits.diskGb, limits.snapshots, limits.backups, id);
       this.audit(actor, 'user.limits', target, `vms=${limits.vms} cores=${limits.cores} memoryMb=${limits.memoryMb} diskGb=${limits.diskGb}`);
     }).immediate();
     return this.dto(this.target(id));

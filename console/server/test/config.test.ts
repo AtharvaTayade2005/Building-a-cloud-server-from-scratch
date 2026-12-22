@@ -34,7 +34,7 @@ describe('configuration', () => {
     const c = load();
     expect([c.vmNetwork, c.vmidMin, c.vmidMax, c.createConcurrency, c.cloneMode]).toEqual(['labnet', 5000, 5999, 1, 'full']);
     expect([...c.protectedVmids]).toEqual([101]);
-    expect(c.defaultLimits).toEqual({ vms: 2, cores: 4, memoryMb: 8192, diskGb: 100 });
+    expect(c.defaultLimits).toEqual({ vms: 2, cores: 4, memoryMb: 8192, diskGb: 100, snapshots: 4, backups: 2 });
   });
 
   it('CF1 refuses a vmbr bridge', () => {

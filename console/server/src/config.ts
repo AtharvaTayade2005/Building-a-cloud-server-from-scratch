@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { Limits } from './api-types.js';
 
 export interface Timing {
   taskPollMs: number;
@@ -53,7 +54,7 @@ export interface Config {
   sessionMaxMs: number;
   consoleIdleMs: number;
   consoleMaxMs: number;
-  defaultLimits: { vms: number; cores: number; memoryMb: number; diskGb: number };
+  defaultLimits: Limits;
   timing: Timing;
 }
 
@@ -222,6 +223,8 @@ export function loadConfig(env: NodeJS.ProcessEnv, readFile: (p: string) => stri
       cores: int('DEFAULT_MAX_CORES', 4, 0, 10_000),
       memoryMb: int('DEFAULT_MAX_MEMORY_MB', 8192, 0, 10_000_000),
       diskGb: int('DEFAULT_MAX_DISK_GB', 100, 0, 1_000_000),
+      snapshots: int('DEFAULT_MAX_SNAPSHOTS', 4, 0, 10_000),
+      backups: int('DEFAULT_MAX_BACKUPS', 2, 0, 10_000),
     },
     timing: {
       taskPollMs: 2000,

@@ -10,6 +10,8 @@ export interface JobOptions {
   resent?: boolean;
   /** Delete only: what the VM was before, in case it has to be given back. */
   previousState?: VmState;
+  /** How often runTask has sent the request. */
+  sends?: number;
 }
 
 export interface JobRow {

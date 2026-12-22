@@ -50,6 +50,14 @@ export function findDisks(c: VmConfig): Disk[] {
 /** Disks that hold data, as opposed to CD drives and the cloud-init drive. */
 export const dataDisks = (c: VmConfig) => findDisks(c).filter((d) => !d.isCdrom && !d.isCloudInit);
 
+/** Memory in MB. Proxmox writes "2048" or "current=2048"; 512 is its default. */
+export function memoryMb(c: VmConfig): number {
+  const m = /^(?:current=)?(\d+)(?:,|$)/.exec(String(c['memory'] ?? 512));
+  return m ? Number(m[1]) : NaN;
+}
+
+export const coresOf = (c: VmConfig): number => Number(c['cores'] ?? 1) * Number(c['sockets'] ?? 1);
+
 /** Proxmox wants SSH keys URL-encoded inside the (already encoded) form body. */
 export const encodeSshKeys = (keys: string) => encodeURIComponent(keys);
 
