@@ -74,7 +74,7 @@ export function Users() {
                   <td className="nowrap">{u.usage.snapshots} of {u.limits.snapshots}</td>
                   <td className="nowrap">{u.usage.backups} of {u.limits.backups}</td>
                   <td>
-                    <div className="actions row-actions">
+                    <div className="actions row-actions can-wrap">
                       <button onClick={() => open({ kind: 'limits', user: u })} aria-label={`Limits of ${u.username}`}>Limits</button>
                       <button onClick={() => open({ kind: 'role', user: u })} aria-label={`${u.role === 'admin' ? 'Make user' : 'Make admin'}: ${u.username}`}>{u.role === 'admin' ? 'Make user' : 'Make admin'}</button>
                       {u.username !== me.username && <button onClick={() => open({ kind: 'reset', user: u })} aria-label={`Reset password of ${u.username}`}>Reset password</button>}

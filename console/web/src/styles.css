@@ -171,6 +171,8 @@ th { font-size: var(--text-s); color: var(--soft); font-weight: 600; white-space
 tbody tr { border-top: 1px solid var(--line); }
 td.wrap { min-width: 9rem; overflow-wrap: anywhere; }
 .row-actions { flex-wrap: nowrap; }
+/* A wide table: the buttons go to a second line instead of out of view. */
+.row-actions.can-wrap { flex-wrap: wrap; min-width: 14rem; }
 .row-actions button { min-height: 2rem; padding: var(--s1) var(--s2); font-size: var(--text-s); }
 .problems { margin: var(--s2) 0 0; padding-left: var(--s4); font-size: var(--text-s); }
 
