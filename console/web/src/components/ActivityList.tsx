@@ -14,7 +14,7 @@ export function ActivityList({ items, full }: { items: Audit[]; full?: boolean }
           {items.map((a) => ({ ...a, ...describeTarget(a) })).map((a) => (
             <tr key={a.id}>
               <td className="nowrap">{when(a.at)}</td>
-              <td>{a.actor ?? 'Console'}</td>
+              <td>{a.actor ?? (a.action === 'login' ? 'Unknown' : 'Console')}</td>
               <td>{ACTION_LABEL[a.action] ?? plain(a.action)}</td>
               <td>{a.on}</td>
               <td className={a.result === 'ok' ? '' : 'text-bad'}>{describeResult(a, a.note)}</td>
