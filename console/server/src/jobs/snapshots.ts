@@ -76,6 +76,7 @@ export async function advanceRollback(ctx: JobCtx, job: JobRow): Promise<void> {
         failure: 'ROLLBACK_FAILED',
         minutes: ctx.config.cloneTimeoutMs / MINUTE,
         repeatable: true,
+        taskType: 'qmrollback',
         send: (vm) => {
           // Proxmox would stop a running VM to do this. Nobody asked for that.
           if (vm.status !== 'stopped') throw new JobFailure('ROLLBACK_FAILED', 'The VM is running.');

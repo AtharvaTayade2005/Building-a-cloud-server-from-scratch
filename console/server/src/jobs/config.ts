@@ -4,7 +4,8 @@ import type { SizeId } from '../api-types.js';
 import type { JobOptions, JobRow } from '../db/jobs.js';
 import { getVm, type VmRow } from '../db/vms.js';
 import type { ErrorCode } from '../errors.js';
-import { coresOf, findDisks, listNets, memoryMb } from '../proxmox/parse.js';
+import { coresOf, findDisks, listNets, memoryMb, volumeOf } from '../proxmox/parse.js';
+import type { ManagedVm } from '../proxmox/guard.js';
 import type { VmConfig } from '../proxmox/types.js';
 import { SIZES } from '../sizes.js';
 import { applyFirewall } from './firewall.js';
@@ -13,15 +14,31 @@ import { guard, realStatus } from './power.js';
 import { runTask, type TaskSpec } from './run-task.js';
 import { describeError, JobFailure, MINUTE, retry, Stopped, Superseded, type JobCtx } from './wait-task.js';
 
-/** The size columns as the config shows them. */
-export function sizesFrom(config: VmConfig, row: Pick<VmRow, 'disk_gb' | 'size' | 'cores' | 'memory_mb'>, which: 'all' | 'disk'): VmPatch {
-  const disks = findDisks(config);
-  const attached = disks.filter((d) => /^(scsi|virtio|sata|ide)\d+$/.test(d.name) && !d.isCdrom && !d.isCloudInit);
-  let diskGb = Math.ceil(attached.reduce((sum, d) => sum + d.sizeGb, 0));
+/** Proxmox's two views of a VM's settings: in force now, and as they will be once waiting changes are applied. */
+export const bothViews = async (ctx: Pick<JobCtx, 'client'>, vm: ManagedVm): Promise<[VmConfig, VmConfig]> =>
+  [await ctx.client.getConfig(vm.node, vm.vmid), await ctx.client.getConfig(vm.node, vm.vmid, true)];
+
+/**
+ * The size columns as the config shows them. A change that is waiting, or a removal that is not finished, shows in
+ * only one of the two views, so every disk in either is counted, and the larger processors and memory.
+ */
+export function sizesFrom(views: VmConfig[], row: Pick<VmRow, 'disk_gb' | 'size' | 'cores' | 'memory_mb'>, which: 'all' | 'disk'): VmPatch {
+  const volumes = new Map<string, number>();
+  let unused = false;
+  for (const config of views) {
+    for (const d of findDisks(config)) {
+      if (d.name.startsWith('unused')) unused = true;
+      if (!/^(scsi|virtio|sata|ide)\d+$/.test(d.name) || d.isCdrom || d.isCloudInit) continue;
+      const volume = volumeOf(config[d.name]);
+      volumes.set(volume, Math.max(d.sizeGb, volumes.get(volume) ?? 0));
+    }
+  }
+  let diskGb = Math.ceil([...volumes.values()].reduce((sum, gb) => sum + gb, 0));
   // A detached ("unused") disk still takes up space, and its size is not shown: never count less than before.
-  if (disks.some((d) => d.name.startsWith('unused'))) diskGb = Math.max(diskGb, row.disk_gb);
+  if (unused) diskGb = Math.max(diskGb, row.disk_gb);
   if (which === 'disk') return { disk_gb: diskGb };
-  const [realCores, realMemory] = [coresOf(config), memoryMb(config)];
+  const realCores = Math.max(...views.map(coresOf));
+  const realMemory = Math.max(...views.map(memoryMb));
   // A sync may only confirm or lower what was reserved. Recording a higher figure (set by someone in Proxmox)
   // would let the next start through without any limit having been checked.
   const cores = Math.min(realCores, row.cores);
@@ -35,9 +52,7 @@ export function sizesFrom(config: VmConfig, row: Pick<VmRow, 'disk_gb' | 'size' 
 export async function syncFromConfig(ctx: JobCtx, job: JobRow, which: 'all' | 'disk'): Promise<VmPatch | undefined> {
   try {
     const vm = await guard(ctx, job, ctx.now());
-    // Including changes still waiting for a restart: a disk that is on its way is already allocated.
-    const config = await ctx.client.getConfig(vm.node, vm.vmid, true);
-    return sizesFrom(config, getVm(ctx.db, job.vm_id) as VmRow, which);
+    return sizesFrom(await bothViews(ctx, vm), getVm(ctx.db, job.vm_id) as VmRow, which);
   } catch (err) {
     if (err instanceof Stopped || err instanceof Superseded || ctx.signal.aborted) throw err;
     ctx.log(`job ${job.id}: could not read the VM's size afterwards`);
@@ -48,6 +63,7 @@ export async function syncFromConfig(ctx: JobCtx, job: JobRow, which: 'all' | 'd
 /** A settings change is made at once, so it can safely be sent again. */
 function settingsSpec(
   ctx: JobCtx, params: Record<string, string>, matches: (c: VmConfig) => boolean, failure: ErrorCode = 'CONFIGURE_FAILED',
+  stoppedOnly = false,
 ): TaskSpec {
   return {
     failure,
@@ -55,6 +71,8 @@ function settingsSpec(
     repeatable: true,
     done: async (vm) => matches(await ctx.client.getConfig(vm.node, vm.vmid)),
     send: async (vm) => {
+      // On a running VM the change would only wait, while the console counted it as made.
+      if (stoppedOnly && vm.status !== 'stopped') throw new JobFailure(failure, 'The VM is running.');
       await ctx.client.setConfig(vm, params);
       return null;
     },
@@ -66,7 +84,7 @@ export async function advanceChangeSize(ctx: JobCtx, job: JobRow): Promise<void>
   const params = { cores: String(size.cores), sockets: '1', memory: String(size.memoryMb) };
   const matches = (c: VmConfig) => Number(c['cores']) === size.cores && Number(c['sockets'] ?? 1) === 1 && memoryMb(c) === size.memoryMb;
   try {
-    await runTask(ctx, job, settingsSpec(ctx, params, matches));
+    await runTask(ctx, job, settingsSpec(ctx, params, matches, 'CONFIGURE_FAILED', true));
   } catch (err) {
     if (err instanceof Stopped || err instanceof Superseded || ctx.signal.aborted) throw err;
     const error = describeError(ctx, err, 'CONFIGURE_FAILED');

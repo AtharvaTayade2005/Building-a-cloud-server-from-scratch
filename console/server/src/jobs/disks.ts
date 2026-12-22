@@ -7,7 +7,7 @@ import { PveUnreachable } from '../proxmox/client.js';
 import type { ManagedVm } from '../proxmox/guard.js';
 import { attachedDisks, bootDisks, dataDisks, volumeOf } from '../proxmox/parse.js';
 import type { VmConfig } from '../proxmox/types.js';
-import { syncFromConfig } from './config.js';
+import { bothViews, syncFromConfig } from './config.js';
 import { finish } from './outcome.js';
 import { guard, realStatus } from './power.js';
 import { runTask, type TaskSpec } from './run-task.js';
@@ -61,6 +61,9 @@ export async function growDisk(ctx: JobCtx, job: JobRow, disk: string, sizeGb: n
 /** The settings as they will be: a change to a running VM can still be waiting. */
 const configOf = (ctx: JobCtx, vm: ManagedVm) => ctx.client.getConfig(vm.node, vm.vmid, true);
 
+/** Every line of either view: a slot is free, and a volume gone, only if both say so. */
+export const merged = ([current, pending]: [VmConfig, VmConfig]): VmConfig => ({ ...current, ...pending });
+
 async function requireNoSnapshots(ctx: JobCtx, job: JobRow): Promise<void> {
   const deadline = ctx.now() + 5 * MINUTE;
   const vm = await guard(ctx, job, deadline);
@@ -77,7 +80,7 @@ async function addDisk(ctx: JobCtx, job: JobRow): Promise<void> {
     await requireNoSnapshots(ctx, job);
     const deadline = ctx.now() + 5 * MINUTE;
     const vm = await guard(ctx, job, deadline);
-    const config = await retry(ctx, deadline, () => configOf(ctx, vm));
+    const config = merged(await retry(ctx, deadline, () => bothViews(ctx, vm)));
     if (extraDisks(config).length >= MAX_EXTRA_DISKS) throw new JobFailure('TOO_MANY_DISKS');
     const slot = SLOTS.find((s) => config[s] === undefined);
     if (!slot) throw new JobFailure('TOO_MANY_DISKS');
@@ -104,7 +107,7 @@ async function removeDisk(ctx: JobCtx, job: JobRow): Promise<void> {
     await requireNoSnapshots(ctx, job);
     const deadline = ctx.now() + 5 * MINUTE;
     const vm = await guard(ctx, job, deadline);
-    const config = await retry(ctx, deadline, () => configOf(ctx, vm));
+    const config = merged(await retry(ctx, deadline, () => bothViews(ctx, vm)));
     const { disk } = options(job);
     if (!extraDisks(config).some((d) => d.name === disk)) throw new JobFailure('DISK_NOT_FOUND');
     save(ctx, job, { options: JSON.stringify({ ...options(job), volid: volumeOf(config[disk as string]) }) });
@@ -114,12 +117,14 @@ async function removeDisk(ctx: JobCtx, job: JobRow): Promise<void> {
     // "force" frees the volume. If Proxmox only unplugs it, the next round removes the "unused" line too.
     // Only lines that point to this very volume are ever named.
     async (vm) => {
-      const config = await configOf(ctx, vm);
-      const [key] = usesOf(config, volid);
-      if (key) await ctx.client.setConfig(vm, { delete: key, force: '1', digest: String(config['digest']) });
+      // A removal that did not finish is still in the settings in force, and no longer in the waiting ones.
+      if (vm.status !== 'stopped') throw new JobFailure('DISK_FAILED', 'The VM is running.');
+      const views = await bothViews(ctx, vm);
+      const [key] = views.flatMap((config) => usesOf(config, volid));
+      if (key) await ctx.client.setConfig(vm, { delete: key, force: '1', digest: String(views[1]['digest']) });
       return null;
     },
-    async (vm) => usesOf(await configOf(ctx, vm), volid).length === 0,
+    async (vm) => (await bothViews(ctx, vm)).every((config) => usesOf(config, volid).length === 0),
   ));
 }
 

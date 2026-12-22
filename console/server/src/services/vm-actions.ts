@@ -10,10 +10,12 @@ import { countSnapshots, findSnapshot, insertSnapshot, setSnapshotState, type Sn
 import { getUser, type UserRow } from '../db/users.js';
 import { getVm, setVmState, type VmRow } from '../db/vms.js';
 import { AppError, type JobStep } from '../errors.js';
-import { extraDisks, MAX_EXTRA_DISKS } from '../jobs/disks.js';
+import { bothViews } from '../jobs/config.js';
+import { extraDisks, MAX_EXTRA_DISKS, merged } from '../jobs/disks.js';
 import type { SecurityGroup } from '../jobs/firewall.js';
 import { attachedDisks } from '../proxmox/parse.js';
 import type { VmConfig } from '../proxmox/types.js';
+import type { ManagedVm } from '../proxmox/guard.js';
 import { RateLimiter } from '../security/rate-limit.js';
 import { SIZES } from '../sizes.js';
 import { requireQuota } from './quota.js';
@@ -59,12 +61,21 @@ export class VmActions {
   }
 
   /** The same first checks as submit(), before Proxmox is asked about a VM that may not even exist yet. */
-  private async liveConfig(vm: VmRow, allowed: Submission['allowed']): Promise<VmConfig> {
+  private async readyVm(vm: VmRow, allowed: Submission['allowed']): Promise<ManagedVm> {
     const fresh = getVm(this.ctx.db, vm.id) as VmRow;
     if (activeJob(this.ctx.db, fresh.id)) throw new AppError(409, 'VM_BUSY');
     if (!allowed(fresh)) throw new AppError(409, 'WRONG_STATE');
-    const real = await managed(this.ctx, fresh);
+    return managed(this.ctx, fresh);
+  }
+
+  private async liveConfig(vm: VmRow, allowed: Submission['allowed']): Promise<VmConfig> {
+    const real = await this.readyVm(vm, allowed);
     return this.ctx.client.getConfig(real.node, real.vmid, true);
+  }
+
+  /** Both views, so a disk whose removal did not finish is still there, and its slot still taken. */
+  private async liveDisks(vm: VmRow, allowed: Submission['allowed']): Promise<VmConfig> {
+    return merged(await bothViews(this.ctx, await this.readyVm(vm, allowed)));
   }
 
   private requireNoSnapshots(vm: VmRow): void {
@@ -78,7 +89,7 @@ export class VmActions {
   }
 
   async addDisk(user: UserRow, vm: VmRow, sizeGb: number, address: string): Promise<JobRow> {
-    const config = await this.liveConfig(vm, settled);
+    const config = await this.liveDisks(vm, settled);
     return this.submit(user, vm, address, {
       kind: 'disk_add', step: 'disk', allowed: settled, options: { sizeGb },
       reserve: (v, owner) => {
@@ -103,7 +114,7 @@ export class VmActions {
   }
 
   async removeDisk(user: UserRow, vm: VmRow, disk: string, address: string): Promise<JobRow> {
-    const config = await this.liveConfig(vm, stopped);
+    const config = await this.liveDisks(vm, stopped);
     if (!attachedDisks(config).some((d) => d.name === disk)) throw new AppError(404, 'DISK_NOT_FOUND');
     if (!extraDisks(config).some((d) => d.name === disk)) throw new AppError(409, 'BOOT_DISK');
     return this.submit(user, vm, address, {

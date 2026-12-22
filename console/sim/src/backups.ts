@@ -10,6 +10,8 @@ export interface StorageCall extends Omit<VmCall, 'vm' | 'sub'> {
   needNode: (node: string) => void;
   /** Whether an injected fault applies to this VM's restore. */
   breaks: (vmid: number) => boolean;
+  /** How long the next vzdump waits for the node's lock before it touches the VM. */
+  queuedMs: (vmid: number) => number;
 }
 
 const MAX_PROTECTED = 5;
@@ -38,13 +40,29 @@ function vzdump(c: StorageCall, node: string): string {
   }
   const stamp = new Date().toISOString().replace(/\D/g, '');
   const volid = `${storage}:backup/vzdump-qemu-${vmid}-${stamp}${state.backups.length}.vma.zst`;
-  return lockedTask({ ...c, vm, sub: '' }, 'vzdump', 'backup', () => {
+  const save = () => {
     const config = { ...vm.config };
     delete config['lock'];
     state.backups.push({
       volid, storage, vmid, notes: params.get('notes-template') ?? '', size: 3 * 1024 ** 3, protected: isProtected, config,
       ...(vm.firewall ? { firewall: structuredClone(vm.firewall) } : {}),
     });
+  };
+  const waitMs = c.queuedMs(vmid);
+  if (waitMs === 0) return lockedTask({ ...c, vm, sub: '' }, 'vzdump', 'backup', save);
+  // Waiting for the node-wide lock: the task runs, but the VM has no lock and there is no archive yet.
+  const lock = setTimeout(() => (vm.lock ??= 'backup'), waitMs);
+  const release = () => {
+    clearTimeout(lock);
+    if (vm.lock === 'backup') delete vm.lock;
+  };
+  return c.startTask(node, 'vzdump', String(vmid), {
+    durationMs: waitMs + c.otherMs,
+    onOk() {
+      release();
+      save();
+    },
+    onFail: release,
   });
 }
 

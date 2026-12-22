@@ -13,6 +13,8 @@ export interface Timing {
   consoleTicketMs: number;
   visibleWaitMs: number;
   shutdownSeconds: number;
+  /** How long a restarted VM is given to be started again by Proxmox. */
+  rebootStartMs: number;
   /** How often an open VM screen checks that its user may still see it. */
   consoleRecheckMs: number;
 }
@@ -234,6 +236,7 @@ export function loadConfig(env: NodeJS.ProcessEnv, readFile: (p: string) => stri
       consoleTicketMs: 30_000,
       visibleWaitMs: 30_000,
       shutdownSeconds: 60,
+      rebootStartMs: 60_000,
       consoleRecheckMs: 15_000,
     },
   };

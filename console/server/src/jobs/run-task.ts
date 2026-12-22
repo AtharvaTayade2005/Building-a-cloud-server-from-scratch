@@ -1,5 +1,6 @@
 // Send one change to Proxmox, wait for it, and carry on correctly after a crash or a lost reply.
 import { updateJob, type JobOptions, type JobRow } from '../db/jobs.js';
+import { getVm, type VmRow } from '../db/vms.js';
 import type { ErrorCode } from '../errors.js';
 import { PveError, PveUnreachable } from '../proxmox/client.js';
 import { GuardError, type ManagedVm } from '../proxmox/guard.js';
@@ -17,9 +18,28 @@ export interface TaskSpec {
   repeatable: boolean;
   /** The task replaces the VM's settings, so while it runs the console may not recognise the VM. */
   hidesVm?: boolean;
+  /**
+   * Proxmox's name for the task, for example "vzdump". With it, a request whose reply was lost is looked up in
+   * Proxmox's task list before anything is sent again.
+   */
+  taskType?: string;
+  /** Waits for what Proxmox does after the task has succeeded. The task ID stays saved meanwhile. */
+  after?: () => Promise<void>;
 }
 
 const MAX_SENDS = 3;
+/** How far the console's clock may be from the node's. Older tasks are ruled out by the list saved before sending. */
+const CLOCK_SLACK_SECONDS = 60;
+const since = (ms: number) => Math.floor(ms / 1000) - CLOCK_SLACK_SECONDS;
+
+/** The task a lost request started, if Proxmox has one: ours, and not there before the request was sent. */
+async function findTask(ctx: JobCtx, job: JobRow, type: string, deadline: number): Promise<string | undefined> {
+  if (job.submitted_at === null || job.node === null) return undefined;
+  const { vmid } = getVm(ctx.db, job.vm_id) as VmRow;
+  const before = new Set(JSON.parse(job.baseline_upids ?? '[]') as string[]);
+  const found = await retry(ctx, deadline, () => ctx.client.ownTasks(job.node as string, vmid, type, since(job.submitted_at as number)));
+  return found.find((t) => !before.has(t.upid))?.upid;
+}
 
 export async function runTask(ctx: JobCtx, job: JobRow, spec: TaskSpec): Promise<void> {
   const deadline = ctx.now() + spec.minutes * MINUTE;
@@ -34,6 +54,7 @@ export async function runTask(ctx: JobCtx, job: JobRow, spec: TaskSpec): Promise
     if (job.upid) {
       const upid = job.upid;
       const result = await waitTask(ctx, upid, deadline);
+      if (result?.ok) await spec.after?.();
       if (!result) {
         try {
           await ctx.client.stopTask(upid);
@@ -50,6 +71,12 @@ export async function runTask(ctx: JobCtx, job: JobRow, spec: TaskSpec): Promise
       throw new JobFailure(spec.failure, result.exit);
     }
 
+    // Before anything else: the task may be waiting for its turn, running (and hiding the VM) or over.
+    const found = spec.taskType ? await findTask(ctx, job, spec.taskType, deadline) : undefined;
+    if (found) {
+      save(ctx, job, { upid: found });
+      continue;
+    }
     if (ctx.now() >= deadline) throw new JobFailure(spec.failure, 'Timed out.');
     let vm: ManagedVm;
     try {
@@ -77,7 +104,16 @@ export async function runTask(ctx: JobCtx, job: JobRow, spec: TaskSpec): Promise
 
     const sends = options().sends ?? 0;
     if (sends >= MAX_SENDS) throw new JobFailure(spec.failure, 'Proxmox did not do it after several attempts.');
-    save(ctx, job, { submitted_at: ctx.now(), options: JSON.stringify({ ...options(), sends: sends + 1 }) });
+    // What is already there, so an older task is never taken for the one about to be asked for.
+    const earlier = spec.taskType
+      ? await retry(ctx, deadline, () => ctx.client.ownTasks(vm.node, vm.vmid, spec.taskType as string, since(ctx.now())))
+      : [];
+    save(ctx, job, {
+      submitted_at: ctx.now(), node: vm.node, baseline_upids: JSON.stringify(earlier.map((t) => t.upid)),
+      options: JSON.stringify({ ...options(), sends: sends + 1 }),
+    });
+    /** Nothing was started, so the request does not count. */
+    const notSent = () => save(ctx, job, { submitted_at: null, options: JSON.stringify({ ...options(), sends }) });
     try {
       const upid = await spec.send(vm);
       if (upid === null) {
@@ -91,11 +127,17 @@ export async function runTask(ctx: JobCtx, job: JobRow, spec: TaskSpec): Promise
       check(ctx);
       if (err instanceof PveUnreachable) {
         // It never left: nothing to find out about.
-        if (!err.maybeSent) save(ctx, job, { submitted_at: null, options: JSON.stringify({ ...options(), sends }) });
+        if (!err.maybeSent) notSent();
         await sleep(ctx, ctx.config.timing.taskPollMs);
       } else if (err instanceof PveError && /detected modified configuration/.test(err.pveMessage)) {
         clear();
+      } else if (err instanceof PveError && spec.repeatable && /can't lock file .*got timeout/.test(err.pveMessage)) {
+        // Proxmox is still busy with this VM, perhaps with what was asked before: look again later.
+        notSent();
+        await sleep(ctx, ctx.config.timing.reconcileWaitMs);
       } else {
+        // A refusal by the send's own checks: nothing left the console.
+        if (err instanceof JobFailure) notSent();
         throw err;
       }
     }

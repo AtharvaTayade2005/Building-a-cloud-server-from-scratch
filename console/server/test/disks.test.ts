@@ -74,6 +74,41 @@ describe('disks', () => {
     expect(await usage()).toMatchObject({ diskGb: 32 });
   });
 
+  it('R3 a VM that in fact runs keeps its disk', async () => {
+    const { stack, bob, id, stop } = await withVm({ timing: { monitorMs: 60_000 } });
+    await add(stack, bob, id, 10);
+    await stop();
+    stack.sim.control.patch(stack.vmid(id), { status: 'running' });
+    const before = stack.mutations().length;
+    expect(await remove(stack, bob, id, 'scsi1')).toMatchObject({ diskGb: 42, job: { error: { code: 'DISK_FAILED' } } });
+    expect(stack.mutations()).toHaveLength(before);
+  });
+
+  it('R4 a volume that is slow to free counts until it is really gone', async () => {
+    const { stack, bob, id, stop, usage } = await withVm();
+    await add(stack, bob, id, 10);
+    await stop();
+    // Freeing takes longer than the console waits for a reply.
+    stack.sim.control.inject({ kind: 'delete_pending', ms: 900 });
+    stack.sim.control.inject({ kind: 'slow', method: 'PUT', match: '/config', ms: 900 });
+    const res = await bob.delete(`/api/vms/${id}/disks/scsi1`);
+    expect(res.status).toBe(202);
+    expect(await ended(stack, bob, id)).toMatchObject({ diskGb: 32, job: null });
+    expect(lines(stack, id)).toEqual(['scsi0']);
+    expect(await usage()).toMatchObject({ diskGb: 32 });
+  });
+
+  it('R4 a volume Proxmox refuses to free stays counted and can be removed later', async () => {
+    const { stack, bob, id, stop, usage } = await withVm();
+    await add(stack, bob, id, 10);
+    await stop();
+    stack.sim.control.inject({ kind: 'delete_pending' });
+    expect(await remove(stack, bob, id, 'scsi1')).toMatchObject({ diskGb: 42, job: { error: { code: 'DISK_FAILED' } } });
+    expect(await usage()).toMatchObject({ diskGb: 42 });
+    expect(await remove(stack, bob, id, 'scsi1')).toMatchObject({ diskGb: 32, job: null });
+    expect(lines(stack, id)).toEqual(['scsi0']);
+  });
+
   it('never touches another "unused" disk, and keeps counting it', async () => {
     const { stack, bob, id, stop } = await withVm();
     await add(stack, bob, id, 10);

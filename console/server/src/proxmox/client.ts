@@ -368,6 +368,20 @@ export class ProxmoxClient {
     return data.map((t) => ({ upid: t.upid, starttime: t.starttime }));
   }
 
+  /**
+   * This token's own tasks of one type for one VM number since the given time, newest first. Running and finished
+   * ones. Who started a task is part of its ID, so another account's task is never taken for one of ours.
+   */
+  async ownTasks(node: string, vmid: number, type: string, sinceSeconds: number): Promise<{ upid: string; starttime: number }[]> {
+    const data = (await this.get(`/nodes/${enc(node)}/tasks`, {
+      typefilter: type, vmid: String(vmid), since: String(sinceSeconds), source: 'all', limit: '50',
+    })) as { upid: string; type: string; id?: string; starttime: number }[];
+    return data
+      .filter((t) => t.type === type && Number(t.id) === vmid && t.starttime >= sinceSeconds && t.upid.split(':')[7] === this.opts.tokenId)
+      .map((t) => ({ upid: t.upid, starttime: t.starttime }))
+      .sort((a, b) => b.starttime - a.starttime);
+  }
+
   async stopTask(upid: string): Promise<void> {
     await this.once('DELETE', `/nodes/${nodeOfUpid(upid)}/tasks/${enc(upid)}`);
   }

@@ -178,6 +178,36 @@ describe('backups', () => {
     expect(archives(stack)).toEqual([101, stack.vmid(id), 5000].sort((a, b) => a - b));
   });
 
+  it('R7 a lost reply while vzdump still waits for its turn does not send it again', async () => {
+    const { stack, bob, id } = await withVm(OPTIONS);
+    stack.sim.control.inject({ kind: 'backup_queued', ms: 1200 });
+    stack.sim.control.inject({ kind: 'reply_lost', match: '/vzdump' });
+    expect(await take(stack, bob, id)).toMatchObject({ job: null });
+    expect(sent(stack, '/vzdump')).toBe(1);
+    expect(archives(stack)).toEqual([101, stack.vmid(id), 5000].sort((a, b) => a - b));
+    expect(await list(bob, id)).toEqual([expect.objectContaining({ state: 'ready' })]);
+  });
+
+  it('R7 a console killed before it saved the task ID follows that task', async () => {
+    const { stack, bob, id } = await withVm(OPTIONS);
+    stack.sim.control.inject({ kind: 'backup_queued', ms: 1200 });
+    stack.sim.control.inject({ kind: 'slow', match: '/vzdump', ms: 300 });
+    await bob.post(`/api/vms/${id}/backups`, { label: 'x' });
+    await waitFor(() => sent(stack, '/vzdump') === 1);
+    await stack.restart();
+    expect(await ended(stack, bob, id)).toMatchObject({ job: null });
+    expect(sent(stack, '/vzdump')).toBe(1);
+  });
+
+  it('R7 a restore that finished although its reply was lost is not run again', async () => {
+    const { stack, bob, id, stop } = await withVm(OPTIONS);
+    await stop();
+    await take(stack, bob, id);
+    stack.sim.control.inject({ kind: 'reply_lost', match: '/qemu' });
+    expect(await restore(stack, bob, id, await item(bob, id))).toMatchObject({ state: 'stopped', job: null });
+    expect(stack.mutations().filter((r) => r.values['archive'])).toHaveLength(1);
+  });
+
   it('a backup that fails frees its place', async () => {
     const { stack, bob, id, usage } = await withVm(OPTIONS);
     stack.sim.control.inject({ kind: 'task_fail', match: 'vzdump' });

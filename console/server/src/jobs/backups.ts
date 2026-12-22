@@ -109,6 +109,8 @@ async function makeBackup(ctx: JobCtx, job: JobRow, row: BackupRow): Promise<Bac
     failure: 'BACKUP_FAILED',
     minutes: slowMinutes(ctx),
     repeatable: true,
+    // vzdump can wait hours for the node's lock, with no lock on the VM and no archive to see.
+    taskType: 'vzdump',
     done: async (vm) => (await archivesOf(ctx, vm, row)).length > 0,
     send: (vm) => ctx.client.backup(vm, row.storage, noteFor(row.public_id)),
   });
@@ -192,6 +194,7 @@ async function sendRestore(ctx: JobCtx, job: JobRow): Promise<void> {
     minutes: slowMinutes(ctx),
     repeatable: true,
     hidesVm: true,
+    taskType: 'qmrestore',
     send: (vm) => {
       if (vm.status !== 'stopped') throw new JobFailure('RESTORE_FAILED', 'The VM is running.');
       return ctx.client.restore(vm, volid);

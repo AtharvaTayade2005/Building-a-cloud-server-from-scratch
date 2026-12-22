@@ -41,6 +41,7 @@ export interface ApiDeps {
   otherMs: number;
   vncTtlMs: number;
   statusLagMs: number;
+  rebootStartMs: number;
 }
 
 /** Thrown to cut the connection without any reply, like a network failure. */
@@ -104,7 +105,7 @@ export function createApi(deps: ApiDeps) {
     return tasks.start(node, type, id, deps.tokenId, { ...plan, fail: plan.fail ?? injected });
   };
 
-  const digestOf = (vm: SimVm) => createHash('sha1').update(JSON.stringify([vm.config, vm.pending ?? {}])).digest('hex');
+  const digestOf = (vm: SimVm) => createHash('sha1').update(JSON.stringify([vm.config, vm.pending ?? {}, vm.pendingDelete ?? []])).digest('hex');
 
   const newMac = () => `BC:24:11:${[...randomBytes(3)].map((b) => b.toString(16).padStart(2, '0')).join(':').toUpperCase()}`;
 
@@ -241,10 +242,26 @@ export function createApi(deps: ApiDeps) {
         throw badParam(key, 'property is not defined in schema and the schema does not allow additional properties');
       }
     }
+    // Proxmox holds a lock on the config file while a volume is being freed.
+    if (vm.freeing) throw new ApiError(500, `can't lock file '/var/lock/qemu-server/lock-${vm.vmid}.conf' - got timeout`);
     notLocked(vm);
     if (injections.take('configure_fail', { vmid: vm.vmid })) throw new ApiError(500, 'unable to write VM config: cluster not ready - no quorum?');
     if (digest !== undefined && digest !== digestOf(vm)) throw new ApiError(500, 'detected modified configuration - file changed by other user? Try again.');
-    for (const key of removed) removeKey(vm, key, force);
+    const slow = removed.length > 0 ? injections.take('delete_pending', { vmid: vm.vmid }) : undefined;
+    if (slow) {
+      // Proxmox writes the pending delete first and frees the volume afterwards, in the same request.
+      vm.pendingDelete = [...removed];
+      if (slow.ms === undefined) throw new ApiError(500, 'rbd error: rbd: error: image still has watchers');
+      vm.freeing = true;
+      setTimeout(() => {
+        for (const key of removed) removeKey(vm, key, force);
+        delete vm.pendingDelete;
+        delete vm.freeing;
+      }, slow.ms).unref();
+    } else {
+      for (const key of removed) removeKey(vm, key, force);
+      if (removed.length > 0) delete vm.pendingDelete;
+    }
     for (const [key, sizeGb] of added) replaceDisk(vm, key, allocate(vm, STORAGE, sizeGb));
     for (const [key, value] of Object.entries(updates)) {
       // CPU and memory changes to a running VM wait for its next start. Disks and network cards are plugged in at once.
@@ -300,9 +317,17 @@ export function createApi(deps: ApiDeps) {
         if (action === 'suspend') vm.paused = true;
         else if (action === 'resume') delete vm.paused;
         else if (action === 'reset') delete vm.paused;
-        else {
-          if (action === 'start' || action === 'reboot') applyPending(vm);
-          setStatus(vm, action === 'start' || action === 'reboot' ? 'running' : 'stopped', deps.statusLagMs);
+        else if (action === 'reboot') {
+          // As in Proxmox: the task is over once the guest is off. Its event daemon starts it again afterwards.
+          setStatus(vm, 'stopped', deps.statusLagMs);
+          setTimeout(() => {
+            if (state.vms.get(vm.vmid) !== vm) return;
+            applyPending(vm);
+            setStatus(vm, 'running', deps.statusLagMs);
+          }, deps.rebootStartMs).unref();
+        } else {
+          if (action === 'start') applyPending(vm);
+          setStatus(vm, action === 'start' ? 'running' : 'stopped', deps.statusLagMs);
         }
         vmChanged(vm);
       },
@@ -395,6 +420,7 @@ export function createApi(deps: ApiDeps) {
     const backups = backupRoute({
       state, method, path, params, requirePriv, startTask, needNode, otherMs: deps.otherMs, vmChanged,
       breaks: (vmid) => injections.take('restore_breaks_vm', { vmid }) !== undefined,
+      queuedMs: (vmid) => injections.take('backup_queued', { vmid })?.ms ?? 0,
     });
     if (backups !== undefined) return backups;
     let m: RegExpExecArray | null;
@@ -483,10 +509,12 @@ export function createApi(deps: ApiDeps) {
       requirePriv(`/vms/${vmid}`, sub === '/clone' ? 'VM.Clone' : 'VM.Audit');
       const vm = vmOn(node, vmid);
       if (method === 'GET' && sub === '/config') {
+        const current = params.get('current') === '1';
+        const shown = Object.fromEntries(Object.entries(vm.config).filter(([k]) => current || !vm.pendingDelete?.includes(k)));
         return {
-          ...vm.config,
+          ...shown,
           // Without current=1 Proxmox shows the settings as they will be after the next start.
-          ...(params.get('current') === '1' ? {} : vm.pending),
+          ...(current ? {} : vm.pending),
           ...(vm.config['cipassword'] !== undefined ? { cipassword: '**********' } : {}),
           ...(vm.template ? { template: 1 } : {}),
           ...(vm.lock ? { lock: vm.lock } : {}),

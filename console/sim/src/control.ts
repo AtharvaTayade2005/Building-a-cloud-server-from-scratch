@@ -5,7 +5,7 @@ export const INJECT_KINDS = [
   'clone_fail_clean', 'clone_partial', 'clone_partial_managed', 'storage_lock_timeout',
   'clone_reply_lost_started', 'clone_reply_lost_not_started', 'configure_fail', 'resize_fail', 'start_fail',
   'shutdown_timeout', 'delete_fail', 'node_offline', 'api_down', 'slow', 'hold', 'add_net_after_clone',
-  'reply_lost', 'task_fail', 'restore_breaks_vm',
+  'reply_lost', 'task_fail', 'restore_breaks_vm', 'delete_pending', 'backup_queued',
 ] as const;
 export type InjectKind = (typeof INJECT_KINDS)[number];
 
@@ -14,7 +14,10 @@ export interface Injection {
   /** How many matching requests are affected (default 1). Ignored when `ms` sets a time window. */
   times?: number;
   vmid?: number;
-  /** For node_offline and api_down: how long it lasts. For slow and hold: the delay. */
+  /**
+   * For node_offline and api_down: how long it lasts. For slow and hold: the delay. delete_pending: how long freeing
+   * the volume takes (without it Proxmox refuses). backup_queued: how long vzdump waits for the node's lock.
+   */
   ms?: number;
   /** node_offline: which node (default all). */
   node?: string;

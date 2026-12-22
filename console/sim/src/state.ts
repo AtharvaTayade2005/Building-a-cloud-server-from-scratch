@@ -17,6 +17,10 @@ export interface SimVm {
   pending?: Record<string, string | number>;
   snapshots?: { name: string; config: Record<string, string | number>; time: number }[];
   firewall?: SimFirewall;
+  /** Disks whose removal is written down in the pending settings but not done. */
+  pendingDelete?: string[];
+  /** A volume is being freed: the VM's config file is locked meanwhile. */
+  freeing?: boolean;
   /** When it was last started, for the uptime. */
   startedAt?: number;
   /** What the guest agent answers. `addresses` replaces the normal ones and may hold anything. */

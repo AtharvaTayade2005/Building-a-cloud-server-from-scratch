@@ -112,6 +112,39 @@ describe('power actions', () => {
   });
 });
 
+describe('a restart, which Proxmox finishes after its task', () => {
+  it('R3 waits for the guest to be started again, also across a restart of the console', async () => {
+    const { stack, admin, id } = await setup({ sim: { rebootStartMs: 600 } });
+    await act(admin, id, 'reboot');
+    await waitFor(() => [...stack.sim.tasks.tasks.values()].some((t) => t.type === 'qmreboot' && !t.running));
+    await stack.restart();
+    expect(await ended(stack, admin, id)).toMatchObject({ state: 'running', job: null });
+    expect(sent(stack, '/status/reboot')).toBe(1);
+  });
+
+  it('R3 a VM that in fact runs gets no new size', async () => {
+    // The monitor is slowed down, so the console still believes the VM is off.
+    const { stack, admin, id } = await setup({ timing: { monitorMs: 60_000 } });
+    await stopped(stack, admin, id);
+    await run(stack, admin, id, 'size', { size: 'large' });
+    stack.sim.control.patch(stack.vmid(id), { status: 'running' });
+    const before = stack.mutations().length;
+    const vm = await run(stack, admin, id, 'size', { size: 'small' });
+    expect(vm).toMatchObject({ cores: 4, memoryMb: 8192, job: { error: { code: 'CONFIGURE_FAILED' } } });
+    expect(stack.mutations()).toHaveLength(before);
+  });
+
+  it('R3 counts the larger of the settings in force and the waiting ones', async () => {
+    const { stack, admin, id } = await setup();
+    await stopped(stack, admin, id);
+    await run(stack, admin, id, 'size', { size: 'large' });
+    stack.sim.control.patch(stack.vmid(id), { pending: { cores: 1, memory: 2048 } });
+    stack.sim.control.inject({ kind: 'configure_fail' });
+    const vm = await run(stack, admin, id, 'size', { size: 'medium' });
+    expect(vm).toMatchObject({ cores: 4, memoryMb: 8192, job: { error: { code: 'CONFIGURE_FAILED' } } });
+  });
+});
+
 describe('size and start at boot', () => {
   it('changes the size of a stopped VM and counts what it really has', async () => {
     const { stack, admin, id } = await setup();
