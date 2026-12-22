@@ -35,7 +35,7 @@ export function Monitoring({ vm }: { vm: Vm }) {
             <LineChart title="Network" unit="rate" times={times} series={[line('In', 'netIn'), line('Out', 'netOut')]} />
             <LineChart title="Disk" unit="rate" times={times} series={[line('Read', 'diskRead'), line('Write', 'diskWrite')]} />
           </div>
-          <p className="hint">A gap means there is no reading for that time, for example because the VM was off.</p>
+          <p className="hint">The graphs start when this VM was made, so a new VM has little to show at first. A gap means there is no reading for that time, for example because the VM was off.</p>
         </>
       )}
     </section>

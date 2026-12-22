@@ -71,6 +71,8 @@ export interface StorageInfo {
   node?: string;
   status: string;
   content: string[];
+  /** For example "rbd", "cephfs" or "pbs" (Proxmox Backup Server). */
+  plugintype: string;
   /** Bytes. */
   used: number;
   total: number;
@@ -254,6 +256,7 @@ export class ProxmoxClient {
       node?: string;
       status?: string;
       content?: string;
+      plugintype?: string;
       disk?: number;
       maxdisk?: number;
       shared?: number;
@@ -265,6 +268,7 @@ export class ProxmoxClient {
         node: s.node,
         status: s.status ?? 'unknown',
         content: (s.content ?? '').split(','),
+        plugintype: s.plugintype ?? '',
         used: s.disk ?? 0,
         total: s.maxdisk ?? 0,
         shared: Boolean(s.shared),

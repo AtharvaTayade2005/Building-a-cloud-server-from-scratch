@@ -4,6 +4,7 @@ import {
   deleteBackupRow, findBackup, listBackupRows, setBackupReady, setBackupState, type BackupRow,
 } from '../db/backups.js';
 import type { JobOptions, JobRow } from '../db/jobs.js';
+import type { Database } from '../db/open.js';
 import { getVm, type VmRow } from '../db/vms.js';
 import type { BackupEntry } from '../proxmox/client.js';
 import type { ManagedVm } from '../proxmox/guard.js';
@@ -48,6 +49,11 @@ async function requireBackupRights(ctx: JobCtx, job: JobRow, storage: string): P
   const rights = await retry(ctx, deadline, () => ctx.client.permissions());
   const onVm = rights[`/vms/${vmid}`] ?? rights[`/pool/${ctx.config.pvePool}`] ?? rights['/vms'] ?? {};
   const onStorage = rights[`/storage/${storage}`] ?? rights['/storage'] ?? {};
+  // Asked first, because listing a storage that was removed would be retried for minutes.
+  const present = (await retry(ctx, deadline, () => ctx.client.listStorages())).some((s) => s.storage === storage);
+  if (!present && 'Datastore.AllocateSpace' in onStorage) {
+    throw new JobFailure('BACKUP_FAILED', `The storage ${storage} is not there.`);
+  }
   if (!('VM.Backup' in onVm) || !('Datastore.AllocateSpace' in onStorage)) {
     throw new JobFailure('MISSING_PERMISSION', `VM.Backup on the VM or Datastore.AllocateSpace on ${storage} is missing.`);
   }
@@ -74,6 +80,16 @@ async function removeArchives(ctx: JobCtx, job: JobRow, row: BackupRow): Promise
   throw new JobFailure('BACKUP_FAILED', 'The backup is still there after several attempts.');
 }
 
+/** For the administrators: archives that stay in the storage although the console no longer knows them. */
+export function noteLeftBehind(ctx: JobCtx, db: Database, vm: VmRow, rows: BackupRow[]): void {
+  if (rows.length === 0) return;
+  // No owner and no user: only administrators see it.
+  addAudit(db, {
+    at: ctx.now(), action: 'backup.left_behind', targetType: 'backup', targetId: vm.public_id, result: 'failed',
+    detail: `${vm.name}: ${rows.map((r) => r.volid ?? noteFor(r.public_id)).join(', ')}`,
+  });
+}
+
 /**
  * Before a VM is deleted: the right to remove its backups goes away with it. If the VM is already gone from
  * Proxmox, the console cannot remove them any more, so it writes down what is left for an admin.
@@ -83,14 +99,9 @@ export async function removeBackupsOf(ctx: JobCtx, job: JobRow): Promise<void> {
   const rows = listBackupRows(ctx.db, vm.id);
   if (rows.length === 0) return;
   if (await retry(ctx, ctx.now() + 5 * MINUTE, () => ctx.client.isVmidFree(vm.vmid))) {
-    const left = rows.map((r) => r.volid ?? noteFor(r.public_id));
     ctx.db.transaction(() => {
+      noteLeftBehind(ctx, ctx.db, vm, rows);
       for (const row of rows) deleteBackupRow(ctx.db, row.id);
-      // No owner and no user: only administrators see it.
-      addAudit(ctx.db, {
-        at: ctx.now(), action: 'backup.left_behind', targetType: 'backup', targetId: vm.public_id, result: 'failed',
-        detail: `${vm.name}: ${left.join(', ')}`,
-      });
     }).immediate();
     return;
   }

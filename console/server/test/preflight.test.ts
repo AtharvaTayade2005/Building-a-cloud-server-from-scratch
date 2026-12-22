@@ -273,6 +273,15 @@ describe('preflight', () => {
     expect(at('Permissions')).toEqual(['FAIL Missing SDN.Use for the network "labnet".']);
   });
 
+  it('R15 fails a Proxmox Backup Server as the backup storage, which the console cannot use', async () => {
+    const sim = await cluster();
+    sim.control.setAcl('/storage/cephfs', ['Datastore.AllocateSpace', 'Datastore.Audit']);
+    sim.state.storages.get('cephfs')!.plugintype = 'pbs';
+    const { ok, fails } = await check(sim, { PVE_BACKUP_STORAGE: 'cephfs' });
+    expect(ok).toBe(false);
+    expect(fails.map((f) => f.message)).toEqual([expect.stringContaining('Proxmox Backup Server')]);
+  });
+
   it('accepts a configured backup storage, and fails one that cannot hold backups', async () => {
     const sim = await cluster();
     sim.control.setAcl('/storage/cephfs', ['Datastore.AllocateSpace', 'Datastore.Audit']);

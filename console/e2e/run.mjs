@@ -249,6 +249,10 @@ try {
   await idle();
   await shot(asha, '27-vm-storage');
   await onPhone('storage', (p) => p.getByRole('cell', { name: 'scsi1', exact: true }), '28-vm-storage-phone');
+  const lines = await vmPhone.locator('td code').evaluateAll((names) => names.map((n) => n.getClientRects().length));
+  assert.deepEqual(lines, lines.map(() => 1), 'a disk name breaks over two lines on a phone');
+  const cut = await vmPhone.locator('.scroll').first().evaluate((box) => box.scrollWidth - box.clientWidth);
+  assert(cut <= 0, `${cut}px of the disk table are out of view on a phone`);
   await header.getByRole('button', { name: 'Shut down' }).click();
   await dialog.getByRole('button', { name: 'Shut down' }).click();
   await header.getByRole('button', { name: 'Start', exact: true }).waitFor();
@@ -341,6 +345,8 @@ try {
   assert.equal(await admin.getByRole('link', { name: 'Open screen' }).count(), 0, "an admin must not open a user's screen");
   await admin.getByRole('button', { name: 'Delete' }).click();
   await admin.getByLabel('Type web-server to confirm').fill('web-server');
+  // An admin may leave the backups behind, but has to choose it.
+  assert(!(await admin.getByRole('checkbox', { name: /Leave its backups in storage/ }).isChecked()));
   await shot(admin, '14-delete-dialog');
   await admin.getByRole('button', { name: 'Delete VM' }).click();
   await admin.getByRole('heading', { name: 'VM not found' }).waitFor();

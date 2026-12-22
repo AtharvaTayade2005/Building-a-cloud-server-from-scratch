@@ -41,7 +41,7 @@ export function Backups({ vm, busy, act }: Props) {
         <h2 id="backups-title">Backups</h2>
         {enabled && <button disabled={!ready} onClick={() => open({ kind: 'make' })}>Make backup</button>}
       </div>
-      <p className="hint">A backup is a full copy of the disks, kept apart from the VM. It takes longer than a snapshot and survives a damaged disk.</p>
+      <p className="hint">A backup is a full copy of the disks, for going back after something broke the VM. It takes longer than a snapshot. It may sit on the same physical disks as the VM, so don't count on it if those fail. Deleting the VM deletes its backups.</p>
       {options && !enabled && <p>Backups aren't switched on in this console.</p>}
       <ErrorAlert error={error} />
       {!data && !error && <Loading />}

@@ -7,6 +7,13 @@ import type { SimFirewall } from './state.js';
 const RULE_KEYS = ['type', 'action', 'enable', 'proto', 'dport', 'source', 'comment'];
 const OPTION_KEYS = ['enable', 'policy_in', 'policy_out', 'macfilter', 'dhcp', 'ndp', 'radv'];
 
+function isBlockStart(source: string): boolean {
+  const [address = '', bits] = source.split('/');
+  if (bits === undefined) return true;
+  const value = address.split('.').reduce((n, part) => n * 256 + Number(part), 0);
+  return value % 2 ** (32 - Number(bits)) === 0;
+}
+
 export const emptyFirewall = (): SimFirewall => ({ options: {}, rules: [] });
 
 /** undefined if the address is not about the firewall. */
@@ -36,6 +43,9 @@ export function firewallRoute(c: VmCall): unknown {
       change();
       for (const key of params.keys()) if (!RULE_KEYS.includes(key)) throw badParam(key, 'property is not defined in schema');
       if (!params.has('type') || !params.has('action')) throw badParam('type', 'property is missing and it is not optional');
+      // Proxmox's address parser refuses a block with bits set beyond its prefix.
+      const source = params.get('source');
+      if (source !== undefined && !isBlockStart(source)) throw badParam('source', `invalid format - ${source}`);
       firewall.rules.unshift({ ...Object.fromEntries(params), enable: Number(params.get('enable') ?? 0) });
       return null;
     }

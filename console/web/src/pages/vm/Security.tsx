@@ -52,6 +52,11 @@ export function Security({ vm, busy, act }: Props) {
       {data?.clusterFirewall === null && (
         <Alert title="Ask an admin whether the cluster firewall is on; without it these rules do nothing." />
       )}
+      {data?.applied === false && !busy && !draft && (
+        <Alert kind="warn" title="The VM's firewall in Proxmox does not match this security group.">
+          <p>It may let in more than the rules below say. Press "Save security group" to apply them; the console also does so before it starts or restarts the VM.</p>
+        </Alert>
+      )}
       {group && (
         <>
           <label className="check">

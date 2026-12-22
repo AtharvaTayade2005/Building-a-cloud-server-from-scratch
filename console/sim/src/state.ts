@@ -35,6 +35,8 @@ export interface SimAcl {
 }
 
 export interface SimStorage {
+  /** How Proxmox reaches it, e.g. "rbd", "cephfs" or "pbs" (Proxmox Backup Server). */
+  plugintype: string;
   /** What it may hold, as Proxmox writes it: "images,rootdir". */
   content: string;
   status: 'available' | 'unknown';
@@ -149,8 +151,8 @@ export function initialState(audit = false, backups = false): SimState {
     acl: initialAcl(audit, backups),
     backups: [foreignBackup(101, 'nightly'), foreignBackup(5000, 'old owner')],
     storages: new Map([
-      [STORAGE, { content: 'images,rootdir', status: 'available', shared: true, used: 200 * GIB, total: 10_000 * GIB }],
-      [BACKUP_STORAGE, { content: 'backup,iso,vztmpl', status: 'available', shared: true, used: 200 * GIB, total: 10_000 * GIB }],
+      [STORAGE, { plugintype: 'rbd', content: 'images,rootdir', status: 'available', shared: true, used: 200 * GIB, total: 10_000 * GIB }],
+      [BACKUP_STORAGE, { plugintype: 'cephfs', content: 'backup,iso,vztmpl', status: 'available', shared: true, used: 200 * GIB, total: 10_000 * GIB }],
     ]),
   };
 }

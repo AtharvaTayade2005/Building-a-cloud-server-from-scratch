@@ -7,7 +7,7 @@ import type { UserRow } from '../db/users.js';
 import { listSnapshotRows, snapshotDto } from '../db/snapshots.js';
 import { getVm, type VmRow } from '../db/vms.js';
 import { AppError } from '../errors.js';
-import { securityGroupOf } from '../jobs/firewall.js';
+import { firewallApplied, securityGroupOf } from '../jobs/firewall.js';
 import { PveError, PveUnreachable } from '../proxmox/client.js';
 import { loadVmFor, type Need } from '../services/access.js';
 import { backupsOf, liveOf, metricsOf, tasksOf } from '../services/vm-live.js';
@@ -45,7 +45,21 @@ const source = z
     const [address = '', bits, ...more] = text.split('/');
     return isIPv4(address) && more.length === 0 && (bits === undefined || (/^\d{1,2}$/.test(bits) && Number(bits) <= 32));
   })
-  .transform((text) => (text === '0.0.0.0/0' ? null : text));
+  // Every /0 means "anywhere".
+  .transform((text) => (/\/0+$/.test(text) ? null : text));
+/** Proxmox refuses a block whose address has bits set beyond the prefix, so it is refused here, with the fix. */
+function requireBlockStarts(rules: { source: string | null }[]): void {
+  for (const { source: text } of rules) {
+    const [address = '', bits] = text?.split('/') ?? [];
+    if (bits === undefined) continue;
+    const value = address.split('.').reduce((n, part) => n * 256 + Number(part), 0);
+    const past = value % 2 ** (32 - Number(bits));
+    if (past === 0) continue;
+    const start = [24, 16, 8, 0].map((shift) => Math.floor((value - past) / 2 ** shift) % 256).join('.');
+    throw new AppError(400, 'INVALID_INPUT', `"${text}" is not the start of a block. Use ${start}/${Number(bits)}, or ${address} for that one address.`);
+  }
+}
+
 const rule = z
   .strictObject({
     protocol: z.enum(['tcp', 'udp', 'icmp']),
@@ -109,7 +123,10 @@ export function vmFeatureRoutes(deps: RouteDeps): void {
     return actions.rollback(user, vm, itemOf(req), req.ip);
   });
 
-  change('POST', 'firewall', firewallBody, (user, vm, input, req) => actions.setFirewall(user, vm, input, req.ip));
+  change('POST', 'firewall', firewallBody, (user, vm, input, req) => {
+    requireBlockStarts(input.rules);
+    return actions.setFirewall(user, vm, input, req.ip);
+  });
 
   change('POST', 'backups', labelBody, (user, vm, input, req) => actions.createBackup(user, vm, input.label, req.ip));
   change('DELETE', 'backups/:item', empty, (user, vm, _input, req) => actions.deleteBackup(user, vm, itemOf(req), req.ip));
@@ -131,7 +148,7 @@ export function vmFeatureRoutes(deps: RouteDeps): void {
       // Without Sys.Audit on "/" the console cannot tell.
       if (!(err instanceof PveError || err instanceof PveUnreachable)) throw err;
     }
-    return { ...securityGroupOf(vm), clusterFirewall };
+    return { ...securityGroupOf(vm), clusterFirewall, applied: await firewallApplied(ctx, vm) };
   });
   read('backups', async (vm) => ({ items: await backupsOf(ctx, vm) }));
   read('live', (vm) => liveOf(ctx, vm));

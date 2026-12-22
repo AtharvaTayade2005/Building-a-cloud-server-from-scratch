@@ -41,7 +41,11 @@ export async function liveOf(ctx: Context, row: VmRow): Promise<VmLive> {
 }
 
 export async function metricsOf(ctx: Context, row: VmRow, range: MetricRange): Promise<MetricPoint[]> {
-  return ctx.client.metrics(await managed(ctx, row), range);
+  const points = await ctx.client.metrics(await managed(ctx, row), range);
+  // Proxmox keeps graphs by VM number, so they can reach back to an earlier VM that belonged to someone else. A
+  // point may average the whole step around its time, so one step after the VM was made is left out too.
+  const step = points.length > 1 ? points[1]!.at - points[0]!.at : 0;
+  return points.filter((p) => p.at - step >= row.created_at);
 }
 
 /** Proxmox's error texts can name servers, addresses and accounts, which the VM's owner must not see. */

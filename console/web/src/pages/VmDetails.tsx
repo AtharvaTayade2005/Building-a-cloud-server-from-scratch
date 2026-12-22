@@ -26,6 +26,18 @@ type Dialog = 'shutdown' | 'force' | 'delete' | 'reboot' | 'reset' | 'pause' | '
 
 const TABS = ['monitoring', 'storage', 'security', 'snapshots', 'activity'];
 
+/** For an administrator, when the backups cannot be removed any more (the right or the storage is gone). */
+function LeaveBackups({ id, checked, onChange }: { id: string; checked: boolean; onChange(v: boolean): void }) {
+  const { data } = usePolling(() => api.backups(id), () => false, id);
+  if (!data?.items.length) return null;
+  return (
+    <label className="check">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <span>Leave its backups in storage (only if they cannot be removed)</span>
+    </label>
+  );
+}
+
 export function VmDetails() {
   const { id = '', tab } = useParams();
   const me = useMe();
@@ -33,6 +45,7 @@ export function VmDetails() {
   const { data: vm, error, reload } = usePolling(() => api.vm(id), (v) => isActive(v.job), id);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [typed, setTyped] = useState('');
+  const [leaveBackups, setLeaveBackups] = useState(false);
   const [actionError, setActionError] = useState<ApiError | null>(null);
 
   if (error?.status === 404) {
@@ -86,7 +99,7 @@ export function VmDetails() {
           {awake && !busy && <button onClick={() => setDialog('shutdown')}>Shut down</button>}
           {awake && !busy && <button onClick={() => setDialog('reboot')}>Reboot</button>}
           {vm.state === 'running' && !busy && <button className="danger" onClick={() => setDialog('force')}>Force stop</button>}
-          {(!busy || waiting) && canDelete && <button className="danger" onClick={() => { setTyped(''); setDialog('delete'); }}>{waiting ? 'Cancel launch' : 'Delete'}</button>}
+          {(!busy || waiting) && canDelete && <button className="danger" onClick={() => { setTyped(''); setLeaveBackups(false); setDialog('delete'); }}>{waiting ? 'Cancel launch' : 'Delete'}</button>}
           {(awake || off) && !busy && (
             <details className="menu" key={vm.state}>
               <summary className="button">More</summary>
@@ -160,11 +173,12 @@ export function VmDetails() {
       {dialog === 'delete' && (
         <ConfirmDialog danger title={waiting ? `Cancel launching ${vm.name}?` : `Delete ${vm.name}?`} confirmLabel={waiting ? 'Cancel launch' : 'Delete VM'} disabled={typed !== vm.name} onClose={() => setDialog(null)}
           onConfirm={async () => {
-            const result = await api.remove(vm.id, typed);
+            const result = await api.remove(vm.id, typed, leaveBackups || undefined);
             if (result.state === 'deleted') navigate('/vms');
             else await reload();
           }}>
           <p>{waiting ? 'It leaves the line and nothing is created.' : 'The VM, everything on its disks and its backups are removed. This can\'t be undone.'}</p>
+          {me.role === 'admin' && !waiting && <LeaveBackups id={vm.id} checked={leaveBackups} onChange={setLeaveBackups} />}
           <TypedName name={vm.name} value={typed} onChange={setTyped} />
         </ConfirmDialog>
       )}

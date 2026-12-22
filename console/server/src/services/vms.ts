@@ -177,7 +177,7 @@ export class VmService {
   }
 
   /** Returns null when nothing exists in Proxmox, so the VM is gone at once. */
-  requestDelete(user: UserRow, vm: VmRow, address: string): JobRow | null {
+  requestDelete(user: UserRow, vm: VmRow, address: string, leaveBackups = false): JobRow | null {
     const { db, now, hub } = this.ctx;
     const jobId = db
       .transaction(() => {
@@ -201,8 +201,9 @@ export class VmService {
         }
         setVmState(db, fresh.id, 'deleting', now());
         // Its backups go first: the right to remove them disappears with the VM.
-        const step = countBackups(db, fresh.id) > 0 ? 'delete_backups' : 'delete';
-        const id = insertJob(db, { vmId: fresh.id, requestedBy: user.id, kind: 'delete', step, now: now(), options: { previousState: fresh.state } });
+        const step = countBackups(db, fresh.id) > 0 && !leaveBackups ? 'delete_backups' : 'delete';
+        const options = { previousState: fresh.state, ...(leaveBackups ? { leaveBackups } : {}) };
+        const id = insertJob(db, { vmId: fresh.id, requestedBy: user.id, kind: 'delete', step, now: now(), options });
         this.audit(user, 'vm.delete', fresh, address, 'requested');
         return id;
       })

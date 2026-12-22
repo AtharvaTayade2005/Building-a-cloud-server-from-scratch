@@ -27,7 +27,7 @@ describe('security groups', () => {
     expect(stack.simVm(id)!.firewall!.options).toMatchObject({ enable: '1', policy_in: 'DROP', policy_out: 'ACCEPT', macfilter: '1', dhcp: '1' });
     // Every setting and the MAC address (the value of "virtio") stay; only the flag is new.
     expect(settings(card(stack, id))).toEqual({ ...settings(before), firewall: '1' });
-    expect(await get(bob, id)).toEqual({ enabled: true, rules: [PING, rule('443')], clusterFirewall: null });
+    expect(await get(bob, id)).toEqual({ enabled: true, rules: [PING, rule('443')], clusterFirewall: null, applied: true });
   });
 
   it('keeps comments here and stores "anywhere" as no source', async () => {
@@ -39,7 +39,7 @@ describe('security groups', () => {
 
   it('says whether the cluster firewall is on, when allowed to look', async () => {
     const { stack, bob, id } = await withVm({ sim: { audit: true } });
-    expect(await get(bob, id)).toEqual({ enabled: false, rules: [], clusterFirewall: false });
+    expect(await get(bob, id)).toEqual({ enabled: false, rules: [], clusterFirewall: false, applied: null });
     stack.sim.state.clusterFirewall = true;
     expect((await get(bob, id)).clusterFirewall).toBe(true);
   });
@@ -67,6 +67,8 @@ describe('security groups', () => {
     const before = stack.mutations().length;
     const bad = [
       [rule('22', { source: '+dc/x' })], [rule('22', { source: 'dc/x' })], [rule('22', { source: '192.168.0.0/33' })], [rule('22', { source: '::1' })],
+      // Host bits: Proxmox refuses these.
+      [rule('22', { source: '192.168.1.5/24' })], [rule('22', { source: '10.0.0.1/8' })],
       [rule('0')], [rule('9-1')], [rule('65536')], [rule('22,80')], [{ ...PING, ports: '1' }], Array.from({ length: 21 }, () => SSH),
     ];
     for (const list of bad) {
@@ -75,6 +77,16 @@ describe('security groups', () => {
     }
     expect(stack.mutations()).toHaveLength(before);
     expect((await get(bob, id)).rules).toEqual([]);
+  });
+
+  it('R9 says which block to use, and treats any /0 as anywhere', async () => {
+    const { stack, bob, id } = await withVm();
+    await save(stack, bob, id, [SSH]);
+    const res = await bob.post(`/api/vms/${id}/firewall`, { enabled: true, rules: [rule('22', { source: '192.168.1.5/24' })] });
+    expect([res.status, res.body.error.message]).toEqual([400, expect.stringContaining('Use 192.168.1.0/24')]);
+    expect(rules(stack, id)).toEqual(['tcp 22 *']);
+    await save(stack, bob, id, [rule('80', { source: '1.2.3.4/0' })]);
+    expect(rules(stack, id)).toEqual(['tcp 80 *']);
   });
 
   it('FW4 turning it off allows everything in, keeps the MAC filter and remembers the rules', async () => {
@@ -102,6 +114,62 @@ describe('security groups', () => {
     stack.sim.control.patch(stack.vmid(id), { lock: null });
     stack.sim.control.setAcl('/pool/console', ['VM.Audit', 'Pool.Audit']);
     expect((await save(stack, bob, id, [SSH])).job?.error?.code).toBe('MISSING_PERMISSION');
+  });
+
+  /** A snapshot from before the first save: going back to it leaves the card without its firewall flag. */
+  async function unfiltered() {
+    const env = await withVm();
+    const { stack, bob, id, stop } = env;
+    await run(stack, bob, id, 'snapshots', { label: 'before' });
+    await save(stack, bob, id, [SSH]);
+    await stop();
+    const all = stack.sim.state.acl.get('/pool/console')!.privs;
+    // The rollback works, but writing the security group back afterwards is refused.
+    stack.sim.control.setAcl('/pool/console', all.filter((p) => p !== 'VM.Config.Network'));
+    stack.simVm(id)!.firewall = { options: {}, rules: [] };
+    const item = (await bob.get(`/api/vms/${id}/snapshots`)).body.items[0].id;
+    expect((await run(stack, bob, id, `snapshots/${item}/rollback`, { confirmName: 'web' })).job?.error?.code).toBe('MISSING_PERMISSION');
+    expect(card(stack, id)).not.toContain('firewall=1');
+    return { ...env, restoreRights: () => stack.sim.control.setAcl('/pool/console', all) };
+  }
+
+  it('R5 a VM whose security group cannot be applied is not started, and the page says so', async () => {
+    const { stack, bob, id } = await unfiltered();
+    expect((await get(bob, id)).applied).toBe(false);
+    const starts = sent(stack, '/status/start');
+    const vm = await run(stack, bob, id, 'start');
+    expect(vm).toMatchObject({ state: 'stopped', job: { error: { code: 'MISSING_PERMISSION' } } });
+    expect(sent(stack, '/status/start')).toBe(starts);
+  });
+
+  it('R5 starting applies the security group first', async () => {
+    const { stack, bob, id, restoreRights } = await unfiltered();
+    restoreRights();
+    expect(await run(stack, bob, id, 'start')).toMatchObject({ state: 'running', job: null });
+    expect(card(stack, id)).toContain('firewall=1');
+    expect(rules(stack, id)).toEqual(['tcp 22 *']);
+    expect((await get(bob, id)).applied).toBe(true);
+  });
+
+  it('R5 a reboot applies the security group first', async () => {
+    const { stack, bob, id } = await withVm();
+    await save(stack, bob, id, [SSH]);
+    stack.simVm(id)!.firewall = { options: {}, rules: [] };
+    expect((await get(bob, id)).applied).toBe(false);
+    expect(await run(stack, bob, id, 'reboot')).toMatchObject({ job: null });
+    expect(rules(stack, id)).toEqual(['tcp 22 *']);
+  });
+
+  it('R5 a token with only the rights of version 1 starts a VM with or without a security group', async () => {
+    const { stack, bob, id, stop } = await withVm();
+    const newer = ['VM.Snapshot', 'VM.GuestAgent.Audit', 'VM.Backup'];
+    stack.sim.control.setAcl('/pool/console', stack.sim.state.acl.get('/pool/console')!.privs.filter((p) => !newer.includes(p)));
+    await stop();
+    expect(await run(stack, bob, id, 'start')).toMatchObject({ state: 'running', job: null });
+    expect(sent(stack, '/firewall/options')).toBe(0);
+    await save(stack, bob, id, [SSH]);
+    await stop();
+    expect(await run(stack, bob, id, 'start')).toMatchObject({ state: 'running', job: null });
   });
 
   it('after a rollback the security group is as now', async () => {

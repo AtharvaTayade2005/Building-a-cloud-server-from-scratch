@@ -229,6 +229,23 @@ describe('backups', () => {
     expect(stack.simVm(id)).toBeDefined();
   });
 
+  it.each(['right', 'storage'])('R11 an admin can delete a VM although the backup %s is gone', async (gone) => {
+    const { stack, admin, bob, id } = await withVm(OPTIONS);
+    await take(stack, bob, id);
+    if (gone === 'right') stack.sim.control.setAcl('/storage/cephfs', []);
+    else stack.sim.state.storages.delete('cephfs');
+    await bob.delete(`/api/vms/${id}`, { confirmName: 'web' });
+    expect((await ended(stack, bob, id)).job?.status).toBe('failed');
+    const refused = await bob.delete(`/api/vms/${id}`, { confirmName: 'web', leaveBackups: true });
+    expect([refused.status, refused.body.error.code]).toEqual([403, 'ADMIN_ONLY']);
+
+    expect((await admin.delete(`/api/vms/${id}`, { confirmName: 'web', leaveBackups: true })).status).toBe(202);
+    await waitFor(() => stateOf(stack, id) === 'deleted');
+    expect(archives(stack)).toHaveLength(3);
+    const entries = (await admin.get('/api/admin/audit')).body.items as { action: string; detail: string }[];
+    expect(entries.find((e) => e.action === 'backup.left_behind')?.detail).toContain('vzdump-qemu-');
+  });
+
   it('writes down what is left when the VM is already gone', async () => {
     const { stack, admin, bob, id, stop } = await withVm(OPTIONS);
     await take(stack, bob, id);

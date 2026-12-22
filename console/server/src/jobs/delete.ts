@@ -3,7 +3,8 @@ import type { JobOptions, JobRow } from '../db/jobs.js';
 import { getVm, type VmRow } from '../db/vms.js';
 import type { ErrorCode } from '../errors.js';
 import { PveUnreachable } from '../proxmox/client.js';
-import { removeBackupsOf } from './backups.js';
+import { listBackupRows } from '../db/backups.js';
+import { noteLeftBehind, removeBackupsOf } from './backups.js';
 import { finish } from './outcome.js';
 import { guard, realStatus } from './power.js';
 import { describeError, JobFailure, MINUTE, retry, save, sleep, Stopped, Superseded, waitTask, type JobCtx } from './wait-task.js';
@@ -71,5 +72,8 @@ export async function advanceDelete(ctx: JobCtx, job: JobRow): Promise<void> {
     finish(ctx, job, { ...now, vmError: error, jobError: error });
     return;
   }
-  finish(ctx, job, { state: 'deleted' });
+  // Read before the VM's rows go, and written down only once the VM is really gone.
+  const vm = getVm(ctx.db, job.vm_id) as VmRow;
+  const left = (JSON.parse(job.options) as JobOptions).leaveBackups ? listBackupRows(ctx.db, vm.id) : [];
+  finish(ctx, job, { state: 'deleted', also: (db) => noteLeftBehind(ctx, db, vm, left) });
 }

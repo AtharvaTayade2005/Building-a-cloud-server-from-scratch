@@ -5,6 +5,7 @@ import { getVm, type VmRow } from '../db/vms.js';
 import { PveUnreachable } from '../proxmox/client.js';
 import { assertManaged, type ManagedVm } from '../proxmox/guard.js';
 import { coresOf, listNets, memoryMb } from '../proxmox/parse.js';
+import { ensureFirewall } from './firewall.js';
 import { finish } from './outcome.js';
 import {
   describeError, JobFailure, MINUTE, retry, save, sleep, Stopped, Superseded, transientRead, waitTask, type JobCtx,
@@ -49,6 +50,7 @@ export async function runStart(ctx: JobCtx, job: JobRow): Promise<void> {
       if (getUser(ctx.db, row.owner_id)?.disabled) throw new JobFailure('OWNER_DISABLED');
     };
     owner();
+    await ensureFirewall(ctx, job);
     await requireSafeConfig(ctx, job, deadline);
     const vm = await guard(ctx, job, deadline);
     if (vm.status === 'running') return;

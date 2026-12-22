@@ -51,7 +51,9 @@ describe('live data', () => {
   });
 
   it('gives graph points, with gaps where Proxmox has no value', async () => {
-    const { bob, id } = await setup();
+    const { stack, bob, id } = await setup();
+    // An old VM: every graph shows only the time since the VM was made.
+    stack.db.prepare('UPDATE vms SET created_at = created_at - ?').run(40 * 86_400_000);
     for (const range of ['hour', 'day', 'week', 'month']) {
       const res = await bob.get<{ items: MetricPoint[] }>(`/api/vms/${id}/metrics?range=${range}`);
       expect([range, res.status, res.body.items.length]).toEqual([range, 200, 60]);
@@ -103,6 +105,12 @@ describe('Proxmox tasks', () => {
     expect(stack.vmid(next.id)).toBe(5000);
     const list = (await bob.get<{ items: VmTask[] }>(`/api/vms/${next.id}/tasks`)).body.items;
     expect(list.map((t) => t.type)).toEqual(['qmstart']);
+    // Proxmox keeps its graphs by VM number, so they reach back into the old owners' time.
+    const { created_at: made } = stack.db.prepare('SELECT created_at FROM vms WHERE public_id = ?').get(next.id) as { created_at: number };
+    for (const range of ['hour', 'day', 'week', 'month']) {
+      const points = (await bob.get<{ items: MetricPoint[] }>(`/api/vms/${next.id}/metrics?range=${range}`)).body.items;
+      expect(points.filter((p) => p.at < made), range).toEqual([]);
+    }
   });
 
   it('skips a server that does not answer', async () => {

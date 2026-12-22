@@ -43,11 +43,11 @@ export function Storage({ vm, busy, act }: Props) {
             <tbody>
               {disks.data.map((d) => (
                 <tr key={d.id}>
-                  <td><code>{d.id}</code></td>
+                  <td className="nowrap"><code>{d.id}</code></td>
                   <td className="nowrap">{d.sizeGb} GB</td>
                   <td>{d.boot ? 'System disk' : 'Extra disk'}</td>
                   <td>
-                    <div className="actions row-actions">
+                    <div className="actions row-actions narrow-wrap">
                       <button disabled={!ready} onClick={() => open({ kind: 'grow', disk: d })} aria-label={`Grow ${d.id}`}>Grow</button>
                       {!d.boot && <button className="danger" disabled={!ready || !off || hasSnapshots} onClick={() => open({ kind: 'remove', disk: d })} aria-label={`Remove ${d.id}`}>Remove</button>}
                     </div>

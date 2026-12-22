@@ -157,6 +157,9 @@ export async function runPreflight(
         add('FAIL', 'Storage', `${setting} "${name}" is not available on any node.`, 'Look at the storage in the Proxmox page.');
       } else if (!up.some((s) => s.content.includes(content))) {
         add('FAIL', 'Storage', `${setting} "${name}" does not accept "${content}".`, `Datacenter > Storage in Proxmox shows what "${name}" may hold.`);
+      } else if (content === 'backup' && up.some((s) => s.plugintype === 'pbs')) {
+        add('FAIL', 'Storage', `${setting} "${name}" is a Proxmox Backup Server, whose archives the console cannot handle yet.`,
+          `Choose a storage that keeps vzdump files, or remove ${setting}. ${INSTALL}, "Backups".`);
       } else {
         const free = Math.min(...up.map((s) => s.total - s.used));
         const text = `"${name}" has ${Math.floor(free / 1024 ** 3)} GB free.`;

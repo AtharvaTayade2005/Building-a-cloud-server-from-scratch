@@ -1,5 +1,6 @@
 // Restart, reset, pause and resume.
 import type { JobRow } from '../db/jobs.js';
+import { ensureFirewall } from './firewall.js';
 import { finish } from './outcome.js';
 import { realStatus, requireSafeConfig } from './power.js';
 import { runTask, type TaskSpec } from './run-task.js';
@@ -39,7 +40,10 @@ export async function advancePowerAction(ctx: JobCtx, job: JobRow): Promise<void
   const kind = job.kind as PowerKind;
   try {
     // A restart starts the VM again, so the settings it will start with are checked first.
-    if (kind === 'reboot' && job.upid === null && job.submitted_at === null) await requireSafeConfig(ctx, job, ctx.now() + 5 * MINUTE);
+    if (kind === 'reboot' && job.upid === null && job.submitted_at === null) {
+      await ensureFirewall(ctx, job);
+      await requireSafeConfig(ctx, job, ctx.now() + 5 * MINUTE);
+    }
     await runTask(ctx, job, specFor(ctx, job, kind));
   } catch (err) {
     if (err instanceof Stopped || err instanceof Superseded || ctx.signal.aborted) throw err;

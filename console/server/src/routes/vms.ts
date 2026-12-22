@@ -38,7 +38,7 @@ const launchBody = z
 
 const listQuery = z.strictObject({ scope: z.enum(['mine', 'all']).default('mine') });
 const stopBody = z.strictObject({ mode: z.enum(['shutdown', 'force']) });
-const deleteBody = z.strictObject({ confirmName: z.string().max(64) });
+const deleteBody = z.strictObject({ confirmName: z.string().max(64), leaveBackups: z.boolean().optional() });
 const activityQuery = z.strictObject(pageQuery);
 
 export function vmRoutes(deps: RouteDeps): void {
@@ -99,8 +99,10 @@ export function vmRoutes(deps: RouteDeps): void {
 
   route(deps, { method: 'DELETE', url: '/api/vms/:id', access: 'user' }, (req, reply, { user }) => {
     const vm = load(req, user, 'control');
-    if (parse(deleteBody, req.body).confirmName !== vm.name) throw new AppError(400, 'NAME_MISMATCH');
-    reply.code(vms.requestDelete(user, vm, req.ip) ? 202 : 200);
+    const { confirmName, leaveBackups = false } = parse(deleteBody, req.body);
+    if (confirmName !== vm.name) throw new AppError(400, 'NAME_MISMATCH');
+    if (leaveBackups && user.role !== 'admin') throw new AppError(403, 'ADMIN_ONLY');
+    reply.code(vms.requestDelete(user, vm, req.ip, leaveBackups) ? 202 : 200);
     return fresh(vm, user);
   });
 

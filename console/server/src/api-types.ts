@@ -78,8 +78,11 @@ export interface VmTask { type: string; startedAt: number; endedAt: number | nul
 export interface Snapshot { id: string; label: string; createdAt: number; diskGb: number; state: 'working' | 'ready' | 'unknown' }
 /** An inbound rule. `ports` is "22" or "8000-8100", null for all; `source` is an address or address/bits, null for anywhere. */
 export interface FirewallRule { protocol: 'tcp' | 'udp' | 'icmp'; ports: string | null; source: string | null; comment: string }
-/** `clusterFirewall`: whether rules take effect at all; null when the console cannot tell. */
-export interface Firewall { enabled: boolean; rules: FirewallRule[]; clusterFirewall: boolean | null }
+/**
+ * `clusterFirewall`: whether rules take effect at all; null when the console cannot tell. `applied`: whether the
+ * VM's firewall in Proxmox holds exactly these settings; null if none was saved or the console cannot tell.
+ */
+export interface Firewall { enabled: boolean; rules: FirewallRule[]; clusterFirewall: boolean | null; applied: boolean | null }
 /** `missing`: the console made it, but Proxmox no longer lists it. */
 export interface Backup extends Snapshot { sizeBytes: number | null; missing: boolean }
 /** What an administrator sees of the cluster. A part the token may not read is null and named in `notPermitted`. */

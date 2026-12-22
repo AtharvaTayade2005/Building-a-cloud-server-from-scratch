@@ -398,6 +398,7 @@ export function createApi(deps: ApiDeps) {
           node,
           status: n.online ? s.status : 'unknown',
           content: s.content,
+          plugintype: s.plugintype,
           disk: s.used,
           maxdisk: s.total,
           shared: s.shared ? 1 : 0,

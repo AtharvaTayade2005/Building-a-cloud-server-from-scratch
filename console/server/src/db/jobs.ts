@@ -8,6 +8,8 @@ export interface JobOptions {
   stopMode?: 'shutdown' | 'force';
   /** The clone request has already been sent a second time. */
   resent?: boolean;
+  /** Delete, administrators only: do not remove the backups; they stay in the storage. */
+  leaveBackups?: boolean;
   /** Delete only: what the VM was before, in case it has to be given back. */
   previousState?: VmState;
   /** change_size */
