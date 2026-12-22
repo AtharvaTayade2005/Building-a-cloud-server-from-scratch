@@ -1,4 +1,4 @@
-# Install guide: cloud console v1
+# Install guide: cloud console
 
 > **Not run on the real cluster yet.** The console was tested only against a simulator. The Proxmox commands below come from
 > reading Proxmox's source code and documentation. Run them one at a time, compare the output, and stop if something differs.
@@ -35,7 +35,7 @@ If the console is ever broken into, the attacker still can't touch VM 101 or `vm
 pveum pool add cloud-console   --comment "VMs made by the console"
 pveum pool add cloud-templates --comment "Templates the console may copy"
 
-pveum role add ConsoleVM       --privs "VM.Allocate VM.Audit VM.PowerMgmt VM.Console VM.Config.CPU VM.Config.Memory VM.Config.Network VM.Config.Cloudinit VM.Config.Disk VM.Config.Options Pool.Audit"
+pveum role add ConsoleVM       --privs "VM.Allocate VM.Audit VM.PowerMgmt VM.Console VM.Config.CPU VM.Config.Memory VM.Config.Network VM.Config.Cloudinit VM.Config.Disk VM.Config.Options VM.GuestAgent.Audit Pool.Audit"
 pveum role add ConsoleTemplate --privs "VM.Audit VM.Clone Pool.Audit"
 pveum role add ConsoleStorage  --privs "Datastore.AllocateSpace Datastore.Audit"
 pveum role add ConsoleNet      --privs "SDN.Use"
@@ -72,8 +72,26 @@ Expected: the four paths above. Once the two pools hold VMs, lines like `/vms/<n
 There must be **nothing** for `/`, `/vms`, `/vms/101`, `/nodes` or `vmbr0`.
 
 The console has a command that checks all of this for you, without changing anything (*preflight*): step 6 of [connect.md](connect.md#6-run-the-check-preflight)
-on the laptop, or step 5 below on the console VM. Features that are being added (such as snapshots) will need a few more rights;
-this step will list them when they exist. Nothing to do now.
+on the laptop, or step 5 below on the console VM.
+
+`VM.GuestAgent.Audit` only reads: it lets the console show a VM's IP address. Without it everything else works, the address is
+not shown, and preflight warns. Features that don't exist yet (such as snapshots) will need more rights; this step will list
+them when they do.
+
+### Upgrading from version 1
+
+**Why:** the role needs one more right, and the database gets a new layout.
+
+```bash
+pveum role modify ConsoleVM --privs "VM.GuestAgent.Audit" --append 1     # on one Proxmox node
+```
+
+Expected: no output, and `pveum role list` shows the new right in `ConsoleVM`. Then update the program (section 7).
+
+On its first start the new version copies the database to `console.db.v1-<number>.bak` in the same folder, before changing
+anything. If it cannot make the copy, it stops and changes nothing. To go back to the old version: stop the console, move
+`console.db`, `console.db-wal` and `console.db-shm` somewhere safe, copy the `.bak` file to `console.db` (keeping owner
+`10001`), and start the old version. Anything done since the upgrade is lost from the console's records.
 
 **Undo:** `pveum user delete console@pve` removes the user, its token and its rights. Then `pveum role delete <name>` and `pveum pool delete <name>` (a pool must be empty).
 
@@ -84,6 +102,10 @@ this step will list them when they exist. Nothing to do now.
 - be a real template (`qm template` was run) in the pool `cloud-templates`;
 - have **every** network card on `labnet`, not `vmbr0`;
 - have a cloud-init drive and exactly one disk, on `vmpool`, that it boots from.
+
+For the console to show a VM's IP address, the template also needs the **QEMU guest agent**: the package `qemu-guest-agent`
+installed and enabled inside it, and `qm set <TEMPLATE_ID> --agent 1` on the node. Without it the page says "Not reported by
+the VM"; everything else works. This has not been tried with the Rocky template.
 
 `scripts/create-rocky-template.sh` puts the card on `vmbr0`. Change that afterwards:
 
@@ -242,6 +264,9 @@ sudo podman start cloud-console
 
 Copy the archive off the machine. Keep `app_secret` too, but somewhere else.
 
+**A failed task left a lock** (`qm config <id>` shows a `lock:` line and nothing is running for that VM): look at the VM in
+Proxmox first. Only then `qm unlock <id>`. Never for VM 101.
+
 **Update:** back up, load the new image, `sudo podman rm -f cloud-console`, and run step 5 with the new version. To go back, use the old version and the backup.
 
 **Replace the token** (if it may have leaked). Stop the console first; otherwise a VM being copied at that moment fails, because its token stops working:
@@ -262,4 +287,7 @@ Copy the archive off the machine. Keep `app_secret` too, but somewhere else.
 | "Needs an admin" | The console couldn't prove a leftover VM is its own | Look at that VM ID in Proxmox; remove it by hand **only if** its name matches and it's in the console's number range; then press Delete in the console |
 | A VM stays "busy" for hours with no progress | An internal error stopped its job | `sudo podman restart cloud-console`; it picks the job up again |
 | "Deletion failed" for a VM that is already gone | Someone removed it in Proxmox, and another VM now has its number | Safe but permanent in v1: the console won't touch a VM it can't identify. The entry keeps counting towards that user's limits, so raise them by one VM |
+| "The console cannot tell whether this happened" | The console lost touch right after asking for a reboot or reset, and won't ask twice | Look at the VM; press the button again if it didn't happen |
+| "The VM's processors or memory differ" | Someone gave it more in Proxmox | Shut it down and choose "Change size" |
+| "Not allowed to do this" | The token is missing a right | Run the preflight check |
 | VM has no network address | `labnet` has no DHCP server | Expected in v1. The VM screen still works |

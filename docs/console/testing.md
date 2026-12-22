@@ -34,6 +34,10 @@ npm run check:bundle    # no token names or outside links in the browser files
 | Requests from other websites and unexpected fields are refused | `csrf-input` |
 | The preflight check names missing, extra and dangerous rights, explains connection errors, only reads, and prints no secret | `preflight` |
 | The laptop setup script writes settings the console accepts, and refuses git folders and non-empty folders | `setup-local` |
+| A version 1 database upgrades with no lost row, keeps a copy, and a half-done upgrade changes nothing | `migration` |
+| Reboot and reset are never sent twice; pause, size and start at boot survive lost replies; a VM with too much or the wrong network isn't started | `vm-actions` |
+| Addresses from the guest are filtered; a VM with a reused number shows no old tasks; task texts name no server or account | `live` |
+| Saved keys are private to their owner | `keys` |
 
 The pretend Proxmox has its own tests in `console/sim/test`.
 
@@ -58,5 +62,10 @@ Do these with **one test VM**, before any user gets an account. Write the result
 | 10 | As a second user, open the first user's VM address | "VM not found" | |
 | 11 | Disable the test user while their screen is open | The screen closes at once | |
 | 12 | `ha-manager status` and VM 101's uptime | Unchanged | The console must never touch it |
+| 13 | Reboot, reset, pause and resume | Each works; the page shows "Paused" | How Proxmox reports a paused VM was read from source only |
+| 14 | Shut down, change size, start | The new processors and memory show in Proxmox and in the VM | |
+| 15 | Turn start at boot on, then look at the VM's options | "Start at boot: Yes" | |
+| 16 | With the guest agent in the template, open the Details tab | The VM's address | The template has not been tried with the agent |
+| 17 | Open Monitoring and Activity | Graphs and the task list | That `VM.Audit` is enough for the graphs is an assumption |
 
 Also not tested: real load with many users, real Ceph timeouts, Podman, installing and building on the Windows ARM laptop, and backups running at the same moment.

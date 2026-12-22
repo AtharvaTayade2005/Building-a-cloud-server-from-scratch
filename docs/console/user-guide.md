@@ -12,8 +12,8 @@ Forgot it later? Ask an admin for a new temporary one.
 1. Press **Launch a VM**.
 2. **Name:** small letters, digits and hyphens, such as `web-server`.
 3. **Template:** the ready-installed system your VM starts from.
-4. **Size:** start small. You can't change it later in this version.
-5. **Login:** the user name and password for *inside the VM*. They're separate from your Lab Cloud account. **Remember the password:** nobody can look it up.
+4. **Size:** start small. You can change processors and memory later while the VM is off.
+5. **Login:** the user name and password for *inside the VM*, and any saved SSH keys you tick. They're separate from your Lab Cloud account. **Remember the password:** nobody can look it up.
 6. **Launch VM.**
 
 Creating can take many minutes, because a whole system disk is copied and the lab's storage is slow. VMs are made one at a time, so you may see "Number 2 in line".
@@ -28,8 +28,21 @@ where you stopped.
 |---|---|
 | Shut down | Asks the VM to switch itself off. Use this normally |
 | Force stop | Like pulling the power cable. Unsaved work is lost |
+| Reboot | Asks the VM to switch off and on again |
 | Start | Switches it on again |
+| More → Reset | Like the reset button. Unsaved work is lost |
+| More → Pause / Resume | Freezes the VM and lets it go on where it was |
+| More → Change size | Other processors and memory. Shut the VM down first |
+| More → Start at boot | Whether it starts by itself when its server is switched on |
 | Delete | Removes the VM and everything on its disk, for good |
+
+The **Details** tab shows the VM's address (if its system reports it) and lets you write notes and tags, which only this console
+keeps. **Monitoring** shows graphs of processor, memory, network and disk. **Activity** shows what was done to the VM.
+
+## SSH keys
+
+On the **SSH keys** page, save your public key once and tick it when you launch. Make one on your own computer with
+`ssh-keygen -t ed25519`; paste only the file that ends in `.pub`. Keys are put in when a VM is made, not into existing VMs.
 
 ## Your limits
 

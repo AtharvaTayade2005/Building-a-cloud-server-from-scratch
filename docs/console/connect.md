@@ -142,7 +142,7 @@ It uses plain `http`. That is acceptable only because the traffic never leaves t
 
 | Works now | Waits until a template exists (which needs the 1 Gbit/s fix) |
 |---|---|
-| Log in, make users, set limits, read the activity log, see the Templates page | Approving a template, launching a VM, and everything inside a VM |
+| Log in, make users, set limits, save SSH keys, read the activity log, see the Templates page | Approving a template, launching a VM, and everything inside a VM |
 
 ## 9. First checks with one VM
 

@@ -38,6 +38,12 @@ It prints an address and the first admin password.
 4. The browser gets an answer at once and asks for news every 2 seconds.
 5. **Job runner** (`server/src/jobs`) does the slow work step by step, and saves each step in the database *before* doing it. That's how it knows where to continue after a crash.
 
+## What happens with a later action (reboot, change size, ...)
+
+`routes/vm-features.ts` → `services/vm-actions.ts` (checks and reservation, one transaction) → a job → `jobs/actions.ts` or
+`jobs/config.ts` → `jobs/run-task.ts`, which sends the change once, waits, and copes with crashes and lost replies.
+Reading (address, graphs, tasks) goes through `services/vm-live.ts`.
+
 ## The three pieces that keep people apart
 
 - `services/access.ts` is the only way for a page request to get hold of a VM. It answers "not found" if it isn't yours.

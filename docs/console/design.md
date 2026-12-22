@@ -1,7 +1,7 @@
-# Cloud console v1: design
+# Cloud console: design
 
 A web page where campus users log in and create, use and delete their own VMs, without ever
-touching the Proxmox web UI. This document says what version 1 contains and *why* it is built this
+touching the Proxmox web UI. This document says what the console contains and *why* it is built this
 way. It holds no addresses or secrets; the install guide uses placeholders.
 
 **Status:** written and tested against a simulator only. That is not proof that it works on the real cluster.
@@ -22,13 +22,25 @@ whether the VM is theirs. The browser never receives the Proxmox token.
 | AWS | Here |
 |-----|------|
 | IAM | Users with role `admin` or `user` |
-| EC2 | Launch wizard; start, stop, delete; small/medium/large |
+| EC2 | Launch wizard; start, stop, reboot, reset, pause, delete; small/medium/large, changeable while off |
+| CloudWatch | Graphs of processor, memory, network and disk |
+| Key pairs | Saved SSH public keys |
+| Tags | Tags and notes on a VM, kept by the console only |
 | AMI | Templates that an admin has approved |
 | EC2 Connect | VM screen in the browser (noVNC) |
 | Service Quotas | Limits per user: VMs, vCPU, memory, disk |
 | CloudTrail | Append-only activity log |
 
-Not in v1: extra disks, snapshots, private networks, security groups, graphs (v2); S3, API keys, Terraform (v3).
+Not built yet: extra disks, snapshots, security groups, backups and a cluster page (planned).
+
+**Left out on purpose:**
+
+| Left out | Why |
+|---|---|
+| Nodes, storage, networks, high availability, Proxmox users | They need `Sys.Modify`, `Datastore.Allocate`, `SDN.Allocate` or `Permissions.Modify`, so a stolen token could take over the cluster |
+| Migration, ISO drives, hardware type, more network cards, PCI/USB, making templates | Administration of the cluster, not use of a VM |
+| Snapshots with memory, suspend to disk | Need more rights and much storage |
+| Private networks, S3, Terraform, command line | Separate work |
 
 ## 2. Screens
 
@@ -38,7 +50,11 @@ Not in v1: extra disks, snapshots, private networks, security groups, graphs (v2
 | Dashboard | everyone | Limits used, own VMs by state, recent activity |
 | VMs | everyone | Own VMs. Admins can switch to all users' VMs |
 | Launch wizard | everyone | Name → template → size → login (user name + password and/or SSH key) → review |
-| VM details | owner, admin | State, live progress of the current job, start/stop/delete, activity |
+| VM details | owner, admin | State, job progress, start, shut down, reboot, force stop, delete; under "More": reset, pause, change size, start at boot |
+| — Details tab | owner, admin | Facts, IP address and uptime while running, notes and tags |
+| — Monitoring tab | owner, admin | Graphs for the last hour, day, week or month |
+| — Activity tab | owner, admin | The console's activity log and Proxmox's own tasks for the VM |
+| SSH keys | everyone | Save and remove own public keys |
 | VM screen | **owner only** | The VM's screen and keyboard in the browser |
 | Users | admin | Create, disable/enable, reset password, role, limits |
 | Templates | admin | Approve or withdraw a template |
@@ -57,12 +73,17 @@ SQLite is one file, needs no separate server, and is enough for one console proc
 | `sessions` | hash of the session cookie, user, expiry | Hash only, so a stolen database file has no usable cookies |
 | `templates` | Proxmox VM ID, display name, approved, minimum disk | Only approved rows can be launched |
 | `vms` | random public ID, owner, Proxmox VM ID (unique), name, size, cores, memory, disk, state, error | The size is copied in, so later size changes don't alter old VMs |
-| `jobs` | VM, kind (create/start/stop/delete), step, percent, Proxmox task ID, error | Lets work continue after a console restart |
+| `jobs` | VM, kind (create, start, stop, delete, reboot, reset, pause, resume, change_size, start_at_boot), step, percent, Proxmox task ID, error | Lets work continue after a console restart |
+| `ssh_keys` | user, name, public key, fingerprint | Each person sees only their own. The private key never reaches the server |
+| `snapshots`, `backups` | empty so far | Made now so that there is only one database upgrade |
 | `console_tickets` | hash of a one-time ticket, user, session, VM, expiry, used-at | See section 5 |
 | `audit_log` | time, who, action, target, result, source address, detail | Database triggers refuse UPDATE and DELETE |
 
 VM states: `queued → creating → running ⇄ stopped`, `deleting → deleted`, plus `create_failed`
 (cleanup finished), `cleanup_failed` and `delete_failed` (something may remain; an admin can retry).
+
+`vms` also holds `paused`, `start_at_boot`, `notes`, `tags` and (unused so far) `firewall`. The layout is version 2. A version 1
+database is copied to a `.bak` file and then upgraded, each step in one transaction.
 
 ## 4. Creating a VM is a background job
 
@@ -107,6 +128,21 @@ If an account is disabled while its VM is being copied, the VM is kept but not s
 
 A **deletion** stops the VM first, then destroys it. Limits are released only when Proxmox confirms.
 
+### Later actions on a VM
+
+Every change goes through the same path: ownership check, state and limit check with the reservation in one transaction, a job,
+the guard, then Proxmox.
+
+- **Never twice:** if the reply to a reboot or reset is lost, the console does not send it again; the job ends with
+  "cannot tell". Other changes can safely be repeated, and the console first looks whether the result is already there.
+- **Every start and reboot checks** both the settings in force and those waiting for the next start: every network card on
+  `VM_NETWORK`, and no more processors or memory than the console gave the VM.
+- **Change size** needs a stopped VM. The larger of old and new is reserved until the console has read what the VM really has.
+- **Notes and tags** stay in the console's database, so they can't break or fake the marker in the Proxmox description.
+- **Live data** is read only after the guard. What the guest agent reports is filtered to real, non-local IP addresses.
+  Proxmox's task list is limited to tasks since the VM was made (numbers are reused), and server names, accounts and
+  addresses are removed from error texts.
+
 ## 5. Security rules
 
 **Identity**
@@ -149,7 +185,7 @@ because Proxmox only allows what both have:
 
 | Path | Privileges | Why |
 |------|-----------|-----|
-| `/pool/<console pool>` | VM.Allocate, VM.Audit, VM.PowerMgmt, VM.Console, VM.Config.CPU/Memory/Network/Cloudinit/Disk/Options, Pool.Audit | Manage only VMs in this pool |
+| `/pool/<console pool>` | VM.Allocate, VM.Audit, VM.PowerMgmt, VM.Console, VM.Config.CPU/Memory/Network/Cloudinit/Disk/Options, Pool.Audit; VM.GuestAgent.Audit (optional, read-only: IP address) | Manage only VMs in this pool |
 | `/pool/<template pool>` | VM.Audit, VM.Clone, Pool.Audit | Copy templates, but not change or delete them. Pool.Audit is read-only: without it Proxmox hides which pool a template is in |
 | `/storage/vmpool` | Datastore.AllocateSpace, Datastore.Audit | Create disks |
 | `/sdn/zones/pilot/labnet` | SDN.Use | Attach to the lab network only |
@@ -166,8 +202,9 @@ never cross the network unencrypted. The connection to Proxmox is checked agains
 
 The setting `PVE_BACKUP_STORAGE` is accepted and checked by preflight, but not used yet: backups are being added.
 
-## 7. Known limits of v1
+## 7. Known limits
 
+- The graphs, the agent and the task list are unproven on a real cluster.
 - `labnet` has no DHCP server or internet route yet, so VMs get no address unless one is added. `VM_IPCONFIG` is empty by default; set `ip=dhcp` later. The VM screen works without a network.
 - Port isolation on `labnet` works per node: VMs on different nodes can still reach each other.
 - One console process only. Two would break rate limits, screen closing and the job queue.
