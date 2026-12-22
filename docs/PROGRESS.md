@@ -322,12 +322,21 @@ Findings:
 - CephFS is mounted through the **nic1** addresses, so the Ceph public network already runs on the
   nic1 network, not on the management network. The older docs need updating.
 
-### Step 4.1: Rocky DVD ISO for the template. 21 Dec 2026. **In progress**
+### Step 4.1: Rocky DVD ISO for the template. 21 to 22 Dec 2026. **Passed**
 
 | Check (read-only) | Result |
 |-------------------|--------|
 | `cat /etc/rocky-release` in VM 101 | `Rocky Linux release 10.3 (Red Quartz)` |
-| `ls -lh /mnt/pve/cephfs/template/iso/` on pve1 | still empty (`total 0`) |
+| `ls -lh /mnt/pve/cephfs/template/iso/` on pve1 | empty (`total 0`) before the upload |
 
 Needed: `Rocky-10.3-x86_64-dvd1.iso` (same minor version as VM 101, so the DVD packages match the
 installed system), checked against Rocky's published SHA256, uploaded to `cephfs` → ISO Images.
+
+The author downloaded the ISO on the laptop and copied it to `cephfs` with `scp`. Checks on 22 Dec:
+
+| Check (read-only) | Result |
+|-------------------|--------|
+| Rocky's published `CHECKSUM` | `de2e4426cd5177ff9f4760bfa2b5b4dea44f771dfef5daeffde1680d6223e1d0`, 10823598080 bytes |
+| `certutil -hashfile ... SHA256` on the laptop | same SHA256 |
+| `ls -l` on pve1 | 10823598080 bytes |
+| `sha256sum` on pve1 | same SHA256 |
