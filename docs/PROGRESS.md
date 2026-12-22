@@ -390,7 +390,7 @@ VM 101 did not shut down in time and HA force-killed it at 11:07:37. See the hea
 | `systemctl --failed` | 0 loaded units |
 | Kernel log, XFS on `dm-0` and `sda2` | `Starting recovery`, then `Ending recovery`; no I/O or corruption errors |
 
-### Incident: pve3 shut down. 22 Dec 2026. **Open: pve3 is off, the cluster is running on two nodes**
+### Incident: pve3 shut down. 22 Dec 2026. **Resolved: pve3 is back, Ceph HEALTH_OK**
 
 - pve3 itself shut down (`System is going down` in its SSH window). Most likely cause: `poweroff` typed in
   pve3's window instead of VM 101's console. VM 101 was already stopped.
@@ -426,3 +426,16 @@ VM 101 did not shut down in time and HA force-killed it at 11:07:37. See the hea
 The BMC web page shows `Host Offline`. pve1 and pve4 are both running, so this server is pve3, which agrees
 with the elimination result. No power action taken yet. The page's address wasn't visible in the screenshot,
 so the author is to check it before powering on.
+
+#### pve3 powered on and rejoined. 22 Dec 2026. **Passed**
+
+Powered on by the author from pve3's BMC web page (`Host Online` afterwards). Checks on pve1, read-only:
+
+| Check | Result | OK? |
+|-------|--------|-----|
+| `ping` to pve3 | 100% loss: run first, probably while pve3 was still booting. Not repeated yet | To repeat |
+| `pvecm status` (12:45:23) | 3 of 3 votes, `Quorate: Yes`; pve3 listed at its management address | Yes |
+| `ceph time-sync-status` | skew 0 and `HEALTH_OK` for all three monitors | Yes |
+| `ceph -s` | `HEALTH_OK`; 3 monitors in quorum; 3 OSDs up and in; 97 PGs `active+clean`; MGR pve4 active; MDS 1 up, 2 standby | Yes |
+
+Ceph ran on two copies from about 12:21 until pve3 rejoined at about 12:45. pve3's OSD rejoined by itself.
