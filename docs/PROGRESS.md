@@ -389,3 +389,22 @@ VM 101 did not shut down in time and HA force-killed it at 11:07:37. See the hea
 | Boot and root login | normal |
 | `systemctl --failed` | 0 loaded units |
 | Kernel log, XFS on `dm-0` and `sda2` | `Starting recovery`, then `Ending recovery`; no I/O or corruption errors |
+
+### Incident: pve3 shut down. 22 Dec 2026. **Open: pve3 is off, the cluster is running on two nodes**
+
+- pve3 itself shut down (`System is going down` in its SSH window). Most likely cause: `poweroff` typed in
+  pve3's window instead of VM 101's console. VM 101 was already stopped.
+- Ceph has run without pve3 since about 12:21 (`2 up (since 17m)`, seen at about 12:38).
+
+| Check (pve1, read-only) | Result | OK? |
+|-------------------------|--------|-----|
+| `pvecm status` | `Quorate: Yes`, 2 of 3 votes (quorum is 2); members pve1 and pve4 | Yes |
+| `ceph -s` health | `HEALTH_WARN`: 1/3 mons down, quorum pve1, pve4 | Expected |
+| Placement groups | 79 `active+undersized+degraded`, 18 `active+undersized`; none inactive | Expected |
+| OSDs | 2 up, 2 in; pve3's OSD was marked out about 10 minutes after it went down | Expected |
+| MGR / MDS | pve4 active, pve1 standby / 1 up, 1 standby | Yes |
+| `ping` to pve3's management address | 100% loss, `Destination Host Unreachable` | Fits pve3 being off |
+
+- Data is available on two copies, but there is no spare: nothing may be restarted on pve1 or pve4.
+- Next: confirm which BMC belongs to pve3 before any power action.
+- Rule from now on: shut VMs down with the web UI's Shutdown button, never by typing `poweroff`.
