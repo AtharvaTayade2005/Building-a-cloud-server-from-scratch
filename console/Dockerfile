@@ -1,4 +1,4 @@
-# The console in a container. Build from this folder:  docker buildx build --platform linux/amd64 -t cloud-console:1.0.0 .
+# The console in a container. Build from this folder:  docker buildx build --platform linux/amd64 -t cloud-console:1.1.0 .
 ARG NODE_IMAGE=node:22-bookworm-slim
 # Behind a proxy that re-signs HTTPS, give its certificate as a build secret (it does not end up in the image):
 #   docker buildx build --secret id=ca,src=<CA_FILE> ...

@@ -34,10 +34,33 @@ where you stopped.
 | More → Pause / Resume | Freezes the VM and lets it go on where it was |
 | More → Change size | Other processors and memory. Shut the VM down first |
 | More → Start at boot | Whether it starts by itself when its server is switched on |
-| Delete | Removes the VM and everything on its disk, for good |
+| Delete | Removes the VM, its disks and its backups, for good |
 
 The **Details** tab shows the VM's address (if its system reports it) and lets you write notes and tags, which only this console
 keeps. **Monitoring** shows graphs of processor, memory, network and disk. **Activity** shows what was done to the VM.
+
+## Disks
+
+The **Storage** tab lists the VM's disks. You can add up to 4 more, make a disk bigger (never smaller) and remove one you
+added. A new disk is empty: inside the VM you still have to format and mount it. Delete snapshots before changing disks.
+
+## Security group
+
+The **Security** tab says which connections may come *in* to your VM. Add a rule (for example TCP, port 22, for SSH), tick
+"Block incoming connections, except those the rules allow", and press **Save security group**. If the page says the cluster
+firewall is off, your rules are saved but block nothing yet.
+
+## Snapshots and backups
+
+| | Snapshot | Backup |
+|---|---|---|
+| What it is | A mark of what the disks hold now | A full copy kept apart |
+| Speed | Quick | Slow |
+| Use it | Before trying something risky | To keep something you can't lose |
+| Going back | **Roll back** (VM shut down) | **Restore** (VM shut down, no snapshots) |
+
+Going back throws away everything written since. Both ask you to type the VM's name. The VM keeps its current size and
+settings, and stays off until you start it. Backups are only there if your administrator switched them on.
 
 ## SSH keys
 
@@ -46,11 +69,11 @@ On the **SSH keys** page, save your public key once and tick it when you launch.
 
 ## Your limits
 
-Each user has a number of VM slots, and an amount of processors, memory and disk. **Stopped VMs still count**, because their disk still takes space. Delete what you don't need.
+Each user has a number of VM slots, snapshots and backups, and an amount of processors, memory and disk. **Stopped VMs still count**, because their disk still takes space. Delete what you don't need.
 
 ## Good to know
 
-- VMs are on an isolated lab network. In this version they have no internet and may have no network address.
-- Don't count on backups. Keep copies of important work elsewhere.
+- VMs are on an isolated lab network. For now they have no internet and may have no network address.
+- Even with backups, keep copies of important work elsewhere: they may sit on the same servers.
 - Admins can stop or delete your VM but can't open its screen here. They do run the servers, though, so don't store anything very private.
 - Everything you do is written to an activity log.

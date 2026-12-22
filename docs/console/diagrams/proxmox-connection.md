@@ -2,6 +2,9 @@
 
 ![Lab Cloud console and the Proxmox web UI](./proxmox-connection.png)
 
+**Features.** The console now also has disks, snapshots, security groups, backups and a cluster page. All of them
+use the same single arrow, with the same limited token, and all are tested against the simulator only.
+
 **What it shows.** The Proxmox web UI and our console are two separate doors to the same Proxmox API. The
 Proxmox web UI works today. Our console has only been connected to the simulator (state on 22 Dec 2026).
 The way to make the real connection is written down in [connect.md](../connect.md), with a read-only check command (preflight). Neither

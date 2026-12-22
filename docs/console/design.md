@@ -28,18 +28,24 @@ whether the VM is theirs. The browser never receives the Proxmox token.
 | Tags | Tags and notes on a VM, kept by the console only |
 | AMI | Templates that an admin has approved |
 | EC2 Connect | VM screen in the browser (noVNC) |
-| Service Quotas | Limits per user: VMs, vCPU, memory, disk |
+| EBS volumes | Up to 4 extra disks per VM; add, grow, remove |
+| EBS snapshots | Snapshots of the disks and rollback |
+| AWS Backup | Backups to a separate storage and restore over the same VM (optional) |
+| Security groups | Inbound rules per VM, in the VM's own Proxmox firewall |
+| Service Quotas | Limits per user: VMs, vCPU, memory, disk, snapshots, backups |
 | CloudTrail | Append-only activity log |
 
-Not built yet: extra disks, snapshots, security groups, backups and a cluster page (planned).
+Administrators also have a read-only Cluster page: nodes, storage, Ceph health and the cluster firewall switch.
 
 **Left out on purpose:**
 
 | Left out | Why |
 |---|---|
-| Nodes, storage, networks, high availability, Proxmox users | They need `Sys.Modify`, `Datastore.Allocate`, `SDN.Allocate` or `Permissions.Modify`, so a stolen token could take over the cluster |
+| Changing nodes, storage, networks, high availability, Proxmox users | They need `Sys.Modify`, `Datastore.Allocate`, `SDN.Allocate` or `Permissions.Modify`, so a stolen token could take over the cluster |
 | Migration, ISO drives, hardware type, more network cards, PCI/USB, making templates | Administration of the cluster, not use of a VM |
 | Snapshots with memory, suspend to disk | Need more rights and much storage |
+| Restore into a new VM, scheduled backups or snapshots, rules for outgoing traffic | More state and more ways to fill the storage; not needed yet |
+| Switching the cluster firewall on | One wrong rule cuts off the whole cluster. It is the data centre admin's decision |
 | Private networks, S3, Terraform, command line | Separate work |
 
 ## 2. Screens
@@ -53,12 +59,16 @@ Not built yet: extra disks, snapshots, security groups, backups and a cluster pa
 | VM details | owner, admin | State, job progress, start, shut down, reboot, force stop, delete; under "More": reset, pause, change size, start at boot |
 | — Details tab | owner, admin | Facts, IP address and uptime while running, notes and tags |
 | — Monitoring tab | owner, admin | Graphs for the last hour, day, week or month |
+| — Storage tab | owner, admin | Disks: add, grow, remove |
+| — Security tab | owner, admin | Inbound rules, and whether they take effect |
+| — Snapshots and backups tab | owner, admin | Take, roll back, delete; make, restore, delete |
 | — Activity tab | owner, admin | The console's activity log and Proxmox's own tasks for the VM |
 | SSH keys | everyone | Save and remove own public keys |
 | VM screen | **owner only** | The VM's screen and keyboard in the browser |
 | Users | admin | Create, disable/enable, reset password, role, limits |
 | Templates | admin | Approve or withdraw a template |
 | Activity log | admin | Everything, with filters |
+| Cluster | admin | Nodes, storage, Ceph health, cluster firewall. Read only |
 
 An admin can stop or delete another user's VM (needed to run the service), but can't open its
 screen: a logged-in screen gives access to that person's data.
@@ -73,16 +83,17 @@ SQLite is one file, needs no separate server, and is enough for one console proc
 | `sessions` | hash of the session cookie, user, expiry | Hash only, so a stolen database file has no usable cookies |
 | `templates` | Proxmox VM ID, display name, approved, minimum disk | Only approved rows can be launched |
 | `vms` | random public ID, owner, Proxmox VM ID (unique), name, size, cores, memory, disk, state, error | The size is copied in, so later size changes don't alter old VMs |
-| `jobs` | VM, kind (create, start, stop, delete, reboot, reset, pause, resume, change_size, start_at_boot), step, percent, Proxmox task ID, error | Lets work continue after a console restart |
+| `jobs` | VM, kind (create, start, stop, delete, reboot, reset, pause, resume, change_size, start_at_boot, disk_add, disk_grow, disk_remove, snapshot_create, snapshot_delete, rollback, firewall, backup_create, backup_delete, restore), step, percent, Proxmox task ID, error | Lets work continue after a console restart |
 | `ssh_keys` | user, name, public key, fingerprint | Each person sees only their own. The private key never reaches the server |
-| `snapshots`, `backups` | empty so far | Made now so that there is only one database upgrade |
+| `snapshots` | VM, random public ID, name in Proxmox, label, disk size, state | The label stays here |
+| `backups` | VM, random public ID, storage, file name, label, disk names and size, state | Found in Proxmox by the ID in the backup's notes |
 | `console_tickets` | hash of a one-time ticket, user, session, VM, expiry, used-at | See section 5 |
 | `audit_log` | time, who, action, target, result, source address, detail | Database triggers refuse UPDATE and DELETE |
 
 VM states: `queued → creating → running ⇄ stopped`, `deleting → deleted`, plus `create_failed`
 (cleanup finished), `cleanup_failed` and `delete_failed` (something may remain; an admin can retry).
 
-`vms` also holds `paused`, `start_at_boot`, `notes`, `tags` and (unused so far) `firewall`. The layout is version 2. A version 1
+`vms` also holds `paused`, `start_at_boot`, `notes`, `tags` and `firewall` (the saved security group). The layout is version 2. A version 1
 database is copied to a `.bak` file and then upgraded, each step in one transaction.
 
 ## 4. Creating a VM is a background job
@@ -143,6 +154,23 @@ the guard, then Proxmox.
   Proxmox's task list is limited to tasks since the VM was made (numbers are reused), and server names, accounts and
   addresses are removed from error texts.
 
+### Disks, snapshots, security groups and backups
+
+- **Disks:** only `scsi` disks other than the boot disk can be removed, and only the file the console saw when the request
+  was made. Disks only grow. Not while snapshots exist.
+- **Snapshots** save the disks, not memory. A **rollback** needs a stopped VM and never starts it. Proxmox puts old settings back with
+  the disks, so the console then writes the current processors, memory, start-at-boot and security group again, and checks
+  the network card. Space for larger old disks is checked against the limit first.
+- **Security group:** the console owns the VM's whole firewall. It keeps the MAC filter on; "off" means all incoming
+  connections are allowed. Sources are IPv4 addresses or blocks only, never names of Proxmox address sets.
+- **Backups** are recognised only by a random ID in their notes, because VM numbers are reused. They are marked
+  "protected" so a pruning job keeps them. **Restore** overwrites a stopped VM of the same owner and then applies the current
+  settings. If it stops half way, the VM is marked "Needs an admin" and cannot be started. **Deleting a VM** removes its
+  backups first, because the right to remove them disappears with the VM. If the VM is already gone, the files are listed
+  in the activity log for an admin.
+- Every snapshot and backup is looked up by its ID **and** its VM, so one user cannot name another's.
+- Snapshots and backups are limited to 30 requests per user per hour.
+
 ## 5. Security rules
 
 **Identity**
@@ -185,10 +213,12 @@ because Proxmox only allows what both have:
 
 | Path | Privileges | Why |
 |------|-----------|-----|
-| `/pool/<console pool>` | VM.Allocate, VM.Audit, VM.PowerMgmt, VM.Console, VM.Config.CPU/Memory/Network/Cloudinit/Disk/Options, Pool.Audit; VM.GuestAgent.Audit (optional, read-only: IP address) | Manage only VMs in this pool |
+| `/pool/<console pool>` | VM.Allocate, VM.Audit, VM.PowerMgmt, VM.Console, VM.Config.CPU/Memory/Network/Cloudinit/Disk/Options, Pool.Audit. Optional: VM.Snapshot, VM.GuestAgent.Audit (read only: IP address), VM.Backup | Manage only VMs in this pool |
 | `/pool/<template pool>` | VM.Audit, VM.Clone, Pool.Audit | Copy templates, but not change or delete them. Pool.Audit is read-only: without it Proxmox hides which pool a template is in |
 | `/storage/vmpool` | Datastore.AllocateSpace, Datastore.Audit | Create disks |
 | `/sdn/zones/pilot/labnet` | SDN.Use | Attach to the lab network only |
+| `/storage/<backup storage>` (optional) | Datastore.AllocateSpace, Datastore.Audit | Write and remove backups |
+| `/nodes`; `/` without propagation (optional) | Sys.Audit | Cluster page. Read only |
 
 This is the second wall: even if the console had a bug, the token has no rights on VM 101 (not in either pool) or on `vmbr0`.
 Consequence: a template must have its network card on `labnet`, because Proxmox checks the network when copying.
@@ -200,11 +230,14 @@ no secret. It does not try the VM screen: that needs a running VM, so the first 
 **Running on the laptop** uses the same program with plain Node at `http://127.0.0.1:8080`. It listens on that address only, so passwords
 never cross the network unencrypted. The connection to Proxmox is checked against the CA file there too.
 
-The setting `PVE_BACKUP_STORAGE` is accepted and checked by preflight, but not used yet: backups are being added.
+With `PVE_BACKUP_STORAGE` set, preflight also checks that storage and warns if backups would fail.
 
 ## 7. Known limits
 
 - The graphs, the agent and the task list are unproven on a real cluster.
+- A snapshot can grow to the size of the disk as the VM keeps writing. The limit counts snapshots, not the space they use.
+- Backups on a Ceph file system are on the same disks as the VMs: they protect against mistakes, not against losing Ceph.
+- Security groups have no effect until the cluster firewall is on. A rollback or restore writes them again afterwards.
 - `labnet` has no DHCP server or internet route yet, so VMs get no address unless one is added. `VM_IPCONFIG` is empty by default; set `ip=dhcp` later. The VM screen works without a network.
 - Port isolation on `labnet` works per node: VMs on different nodes can still reach each other.
 - One console process only. Two would break rate limits, screen closing and the job queue.

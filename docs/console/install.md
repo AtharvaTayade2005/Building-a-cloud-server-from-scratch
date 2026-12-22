@@ -35,7 +35,7 @@ If the console is ever broken into, the attacker still can't touch VM 101 or `vm
 pveum pool add cloud-console   --comment "VMs made by the console"
 pveum pool add cloud-templates --comment "Templates the console may copy"
 
-pveum role add ConsoleVM       --privs "VM.Allocate VM.Audit VM.PowerMgmt VM.Console VM.Config.CPU VM.Config.Memory VM.Config.Network VM.Config.Cloudinit VM.Config.Disk VM.Config.Options VM.GuestAgent.Audit Pool.Audit"
+pveum role add ConsoleVM       --privs "VM.Allocate VM.Audit VM.PowerMgmt VM.Console VM.Config.CPU VM.Config.Memory VM.Config.Network VM.Config.Cloudinit VM.Config.Disk VM.Config.Options VM.Snapshot VM.GuestAgent.Audit VM.Backup Pool.Audit"
 pveum role add ConsoleTemplate --privs "VM.Audit VM.Clone Pool.Audit"
 pveum role add ConsoleStorage  --privs "Datastore.AllocateSpace Datastore.Audit"
 pveum role add ConsoleNet      --privs "SDN.Use"
@@ -74,19 +74,59 @@ There must be **nothing** for `/`, `/vms`, `/vms/101`, `/nodes` or `vmbr0`.
 The console has a command that checks all of this for you, without changing anything (*preflight*): step 6 of [connect.md](connect.md#6-run-the-check-preflight)
 on the laptop, or step 5 below on the console VM.
 
-`VM.GuestAgent.Audit` only reads: it lets the console show a VM's IP address. Without it everything else works, the address is
-not shown, and preflight warns. Features that don't exist yet (such as snapshots) will need more rights; this step will list
-them when they do.
+Three of these rights are optional. Leave one out and only its feature is missing; everything else works:
+
+| Right | Feature | Without it |
+|---|---|---|
+| `VM.Snapshot` | Snapshots and rollback | The console says the right is missing; preflight warns |
+| `VM.GuestAgent.Audit` | A VM's IP address (read only) | The address is not shown; preflight warns |
+| `VM.Backup` | Backups and restore | Backups fail; preflight warns if a backup storage is set |
+
+### Backups (optional)
+
+**Why:** backups need a storage that holds "backup" content, and the right to write there. Without this step backups stay
+switched off and nothing else changes. **Ask the data centre admin** which storage may be used and how much of it.
+
+```bash
+for who in "--users console@pve" "--tokens console@pve!web"; do
+  pveum acl modify /storage/<BACKUP_STORAGE> $who --roles ConsoleStorage
+done
+```
+
+Expected: no output. Then add the line `PVE_BACKUP_STORAGE=<BACKUP_STORAGE>` to the console's settings (step 4, or
+`console.env` on the laptop) and start the console again. In Proxmox, Datacenter > Storage shows whether the storage accepts
+"VZDump backup file". The console keeps at most 5 backups per VM, and each user has a limit (2 unless changed).
+
+Know the cost: every backup is a full copy, backups on a Ceph file system share the same disks as the VMs, and a slow
+network makes each one long.
+
+### Cluster page (optional)
+
+**Why:** the administrator's Cluster page shows the nodes' load, Ceph health and whether the cluster firewall is on. Reading
+these needs `Sys.Audit`, which changes nothing but does let the token see more of the cluster. Without it the page shows the
+node names and storage only, and the Security tab of a VM cannot say whether its rules are active.
+
+```bash
+pveum role add ConsoleAudit --privs "Sys.Audit"
+for who in "--users console@pve" "--tokens console@pve!web"; do
+  pveum acl modify /nodes $who --roles ConsoleAudit
+  pveum acl modify /      $who --roles ConsoleAudit --propagate 0
+done
+```
+
+Expected: no output. `--propagate 0` on `/` is important: the right stays on the top level and is not passed down to VMs.
 
 ### Upgrading from version 1
 
-**Why:** the role needs one more right, and the database gets a new layout.
+**Why:** the new features need more rights, and the database gets a new layout.
 
 ```bash
-pveum role modify ConsoleVM --privs "VM.GuestAgent.Audit" --append 1     # on one Proxmox node
+pveum role modify ConsoleVM --privs "VM.Snapshot VM.GuestAgent.Audit" --append 1     # on one Proxmox node
 ```
 
-Expected: no output, and `pveum role list` shows the new right in `ConsoleVM`. Then update the program (section 7).
+Expected: no output, and `pveum role list` shows both new rights in `ConsoleVM`. For backups also append `VM.Backup` the
+same way and do "Backups" above. Then update the program (section 7) and run the preflight check of step 5 with the new image:
+it is the command `node server/dist/preflight.js` run inside the container, and it changes nothing.
 
 On its first start the new version copies the database to `console.db.v1-<number>.bak` in the same folder, before changing
 anything. If it cannot make the copy, it stops and changes nothing. To go back to the old version: stop the console, move
@@ -127,24 +167,24 @@ The laptop has an ARM processor and the servers are x86_64, so say explicitly wh
 
 ```powershell
 cd console
-docker buildx build --platform linux/amd64 -t cloud-console:1.0.0 --load .
-docker image inspect cloud-console:1.0.0 --format "{{.Os}}/{{.Architecture}}"
+docker buildx build --platform linux/amd64 -t cloud-console:1.1.0 --load .
+docker image inspect cloud-console:1.1.0 --format "{{.Os}}/{{.Architecture}}"
 ```
 
 Expected: `linux/amd64`. If it says `arm64`, stop: it won't run on the servers.
 
 ```powershell
-docker save cloud-console:1.0.0 -o cloud-console-1.0.0.tar
-certutil -hashfile cloud-console-1.0.0.tar SHA256
-scp cloud-console-1.0.0.tar <USER>@<CONSOLE_HOST>:
+docker save cloud-console:1.1.0 -o cloud-console-1.1.0.tar
+certutil -hashfile cloud-console-1.1.0.tar SHA256
+scp cloud-console-1.1.0.tar <USER>@<CONSOLE_HOST>:
 ```
 
 On the console VM, compare the checksum (a damaged copy is hard to notice otherwise), then load it:
 
 ```bash
 sudo dnf install -y podman openssl     # from the DVD repository
-sha256sum cloud-console-1.0.0.tar
-sudo podman load -i cloud-console-1.0.0.tar
+sha256sum cloud-console-1.1.0.tar
+sudo podman load -i cloud-console-1.1.0.tar
 ```
 
 ## 4. Secrets and settings (on the console VM)
@@ -217,7 +257,7 @@ sudo podman run --rm --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-n
   --add-host <PVE_NODE_NAME>:<PVE_NODE_ADDRESS> \
   --env-file /etc/cloud-console/console.env \
   -v /etc/cloud-console/secrets:/run/secrets/console:ro,Z \
-  cloud-console:1.0.0 node server/dist/preflight.js
+  cloud-console:1.1.0 node server/dist/preflight.js
 ```
 
 Expected: lines starting with `PASS` or `WARN`, and `Result: 0 problems, ...`. What each `FAIL` means is in [connect.md, step 6](connect.md#6-run-the-check-preflight).
@@ -230,7 +270,7 @@ sudo podman run -d --name cloud-console --restart=always \
   -p 443:8443 --env-file /etc/cloud-console/console.env \
   -v /etc/cloud-console/secrets:/run/secrets/console:ro,Z \
   -v /var/lib/cloud-console:/data:Z \
-  cloud-console:1.0.0
+  cloud-console:1.1.0
 sudo podman logs cloud-console
 sudo systemctl enable podman-restart          # start it again after a reboot
 sudo firewall-cmd --permanent --add-service=https && sudo firewall-cmd --reload
@@ -276,6 +316,18 @@ Proxmox first. Only then `qm unlock <id>`. Never for VM 101.
 3. Save the new secret with the `pve_token_secret` commands of step 4.
 4. `sudo podman start cloud-console`. Unfinished work continues.
 
+## Security groups and the cluster firewall (the data centre admin's decision)
+
+A VM's security group is written to that VM's own firewall in Proxmox. **These rules do nothing until the firewall is on for
+the whole cluster** (Datacenter level). The console only reads that switch and never changes it.
+
+Do not switch it on by following this guide. On a running cluster it can cut off SSH, the Proxmox web page, and the traffic
+between nodes that `labnet` needs (VXLAN, UDP port 4789), all at once. Ask the data centre admin. If they decide to do it,
+they should be on site with access to the servers' consoles, with rules prepared for those three first. There is deliberately
+no command for it here.
+
+Until then the Security tab says that the rules are saved but not active.
+
 ## 8. If something goes wrong
 
 | What you see | Likely cause | What to do |
@@ -289,5 +341,7 @@ Proxmox first. Only then `qm unlock <id>`. Never for VM 101.
 | "Deletion failed" for a VM that is already gone | Someone removed it in Proxmox, and another VM now has its number | Safe but permanent in v1: the console won't touch a VM it can't identify. The entry keeps counting towards that user's limits, so raise them by one VM |
 | "The console cannot tell whether this happened" | The console lost touch right after asking for a reboot or reset, and won't ask twice | Look at the VM; press the button again if it didn't happen |
 | "The VM's processors or memory differ" | Someone gave it more in Proxmox | Shut it down and choose "Change size" |
+| "Restoring failed" and the VM "Needs an admin" | A restore stopped half way; its disks may be incomplete | Do not start it. Look at the VM in Proxmox. If nothing is running for it and `qm config <id>` shows a lock, `qm unlock <id>` (never 101), then delete it in the console or restore it in Proxmox |
+| The activity log says "Backups left in storage" | A VM was removed in Proxmox first, so the console had no right left to delete its backups | An admin removes the listed files under the storage's Backups in Proxmox, after checking the VM number |
 | "Not allowed to do this" | The token is missing a right | Run the preflight check |
-| VM has no network address | `labnet` has no DHCP server | Expected in v1. The VM screen still works |
+| VM has no network address | `labnet` has no DHCP server | Expected for now. The VM screen still works |

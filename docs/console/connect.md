@@ -94,6 +94,7 @@ Expected on a new setup without a template:
 PASS  Proxmox answers      Version 9.3.1.
 PASS  Pools                "cloud-console" and "cloud-templates" exist.
 PASS  Permissions          The token has the rights the console needs, and no others.
+PASS  Cluster page         Without Sys.Audit (optional) the Cluster page shows less. docs/console/install.md, "Cluster page".
 PASS  Storage              "vmpool" has <N> GB free.
 PASS  Network              "labnet" is on every online node (3).
 WARN  Template             No template is in the pool "cloud-templates" yet.
@@ -142,7 +143,10 @@ It uses plain `http`. That is acceptable only because the traffic never leaves t
 
 | Works now | Waits until a template exists (which needs the 1 Gbit/s fix) |
 |---|---|
-| Log in, make users, set limits, save SSH keys, read the activity log, see the Templates page | Approving a template, launching a VM, and everything inside a VM |
+| Log in, make users, set limits, save SSH keys, read the activity log, see the Templates and Cluster pages | Approving a template, launching a VM, and everything done to a VM (screen, disks, security group, snapshots, backups) |
+
+For backups and for a fuller Cluster page, see "Backups" and "Cluster page" under [install.md, step 1](install.md#1-two-pools-one-limited-token-on-one-proxmox-node).
+Both are optional. For backups, add the line `PVE_BACKUP_STORAGE=<BACKUP_STORAGE>` to `console.env` with Notepad.
 
 ## 9. First checks with one VM
 

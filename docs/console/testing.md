@@ -38,6 +38,10 @@ npm run check:bundle    # no token names or outside links in the browser files
 | Reboot and reset are never sent twice; pause, size and start at boot survive lost replies; a VM with too much or the wrong network isn't started | `vm-actions` |
 | Addresses from the guest are filtered; a VM with a reused number shows no old tasks; task texts name no server or account | `live` |
 | Saved keys are private to their owner | `keys` |
+| Disks and snapshots respect limits; a rollback never leaves a VM on another network or above its owner's limits | `disks`, `snapshots`, `quota` |
+| A security group ends as exactly the saved list, also after lost replies and restarts | `firewall` |
+| Backups are found by the console's ID; only its own are removed; a half restore keeps the VM from starting; VM 101's backup is never touched | `backups`, `ownership` |
+| The Cluster page shows what the token may read and never an address; with version 1 rights the old features still work | `cluster` |
 
 The pretend Proxmox has its own tests in `console/sim/test`.
 
@@ -68,4 +72,14 @@ Do these with **one test VM**, before any user gets an account. Write the result
 | 16 | With the guest agent in the template, open the Details tab | The VM's address | The template has not been tried with the agent |
 | 17 | Open Monitoring and Activity | Graphs and the task list | That `VM.Audit` is enough for the graphs is an assumption |
 
-Also not tested: real load with many users, real Ceph timeouts, Podman, installing and building on the Windows ARM laptop, and backups running at the same moment.
+| 18 | Add a disk, grow it, remove it | Each works; `rbd ls vmpool` shows no left-over disk. Say whether it happened while the VM ran | Plugging disks into a running VM was not tried |
+| 19 | Take a snapshot, change the size, roll back | The VM is off, has the current size, one card on `labnet` | Rollback time on slow Ceph, and Proxmox's lock and error texts |
+| 20 | Save a security group, then look at the VM's Firewall in Proxmox | Exactly your rules; `firewall=1` on the card; `labnet` still isolates VMs | Whether the flag changes anything on the VNet, and whether it applies to a running VM |
+| 21 | Only if the admin has switched the cluster firewall on: connect to an allowed and a blocked port | One works, one does not | Rules were never run |
+| 22 | Make a backup, look at it in the storage, restore it, delete it | Marked protected; restore keeps the size; delete removes the file | That this token may create, unprotect and delete a protected backup; what `notes` comes back as |
+| 23 | Let the nightly backup job run once | The console's backups are still there | Whether its pruning leaves protected backups alone |
+| 24 | With `Sys.Audit`, open the Cluster page | Nodes, storage, Ceph health | That `Sys.Audit` on `/` without propagation is enough for Ceph and the firewall switch |
+
+Do not test what a failed restore leaves behind on purpose; if one ever fails, write down what Proxmox shows.
+
+Also not tested: real load with many users, real Ceph timeouts, Podman, installing and building on the Windows ARM laptop, and several backups running at the same moment.

@@ -42,7 +42,15 @@ It prints an address and the first admin password.
 
 `routes/vm-features.ts` → `services/vm-actions.ts` (checks and reservation, one transaction) → a job → `jobs/actions.ts` or
 `jobs/config.ts` → `jobs/run-task.ts`, which sends the change once, waits, and copes with crashes and lost replies.
-Reading (address, graphs, tasks) goes through `services/vm-live.ts`.
+Reading (address, graphs, tasks, the list of backups) goes through `services/vm-live.ts`.
+
+| Feature | Job file | Note |
+|---|---|---|
+| Disks | `jobs/disks.ts` | Remembers the disk's file before asking, so only that one is ever removed |
+| Snapshots, rollback | `jobs/snapshots.ts` | A rollback is followed by `normalise` (`jobs/config.ts`), which puts today's settings back |
+| Security group | `jobs/firewall.ts` | Writes the whole list, reads it back, and starts over if anything got lost |
+| Backups, restore | `jobs/backups.ts` | Finds a backup by the console's ID in its notes |
+| Cluster page | `services/cluster.ts` | Reads only; each part may be refused on its own |
 
 ## The three pieces that keep people apart
 
