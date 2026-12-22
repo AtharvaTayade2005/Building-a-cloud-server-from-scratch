@@ -617,3 +617,17 @@ In VM 9000's console: deleted `/etc/yum.repos.d/dvd.repo` and `/mnt/dvd`, then r
 - Emptying the CD drive had put `ide2` back in the boot order, so it was set again. VM 9000 was already running at
   that point: check with `qm pending 9000` after its next shutdown that nothing is still waiting.
 - VM 9000's clock shows US Eastern time (EST), copied from VM 101.
+
+### Step 4.3j: SSH off, time zone set, leftovers listed in VM 9000. 22 Dec 2026. **Passed**
+
+Commands (VM 9000's console): `systemctl disable --now sshd`, `timedatectl set-timezone Asia/Kolkata`
+
+| Check | Result |
+|-------|--------|
+| `systemctl is-enabled sshd` / `is-active sshd` | `disabled` / `inactive` |
+| `date` | correct time, now shown as IST (only the display changed, not the clock) |
+| `ls -A /root` | includes `anaconda-ks.cfg`, which can hold installer password hashes, and shell history |
+| `ls -A /root/.ssh` | empty, no SSH keys |
+| `ls /var/log/anaconda` | installer logs are present |
+
+Next: delete the leftovers, lock root, clear the unique IDs, and shut down.
