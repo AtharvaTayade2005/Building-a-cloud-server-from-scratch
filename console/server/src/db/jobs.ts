@@ -1,4 +1,4 @@
-import type { JobKind, JobStatus } from '../api-types.js';
+import type { JobKind, JobStatus, VmState } from '../api-types.js';
 import type { JobStep } from '../errors.js';
 import type { Database } from './open.js';
 
@@ -8,6 +8,8 @@ export interface JobOptions {
   stopMode?: 'shutdown' | 'force';
   /** The clone request has already been sent a second time. */
   resent?: boolean;
+  /** Delete only: what the VM was before, in case it has to be given back. */
+  previousState?: VmState;
 }
 
 export interface JobRow {

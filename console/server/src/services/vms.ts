@@ -187,7 +187,7 @@ export class VmService {
           throw new AppError(403, 'ADMIN_ONLY');
         }
         setVmState(db, fresh.id, 'deleting', now());
-        const id = insertJob(db, { vmId: fresh.id, requestedBy: user.id, kind: 'delete', step: 'delete', now: now() });
+        const id = insertJob(db, { vmId: fresh.id, requestedBy: user.id, kind: 'delete', step: 'delete', now: now(), options: { previousState: fresh.state } });
         this.audit(user, 'vm.delete', fresh, address, 'requested');
         return id;
       })

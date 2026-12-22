@@ -72,6 +72,25 @@ describe('start and stop', () => {
     },
   );
 
+  it.each(['cleanup_failed', 'delete_failed'] as const)(
+    'a %s VM never becomes usable because a delete met a lock',
+    async (state) => {
+      const { stack, admin, id } = await setup();
+      const bob = await stack.user(admin, 'bob');
+      stack.db.prepare('UPDATE vms SET owner_id = ?, state = ? WHERE public_id = ?').run(bob.userId, state, id);
+      stack.sim.control.patch(stack.vmid(id), { lock: 'backup' });
+      expect((await remove(admin, id)).status).toBe(202);
+      expect(await failedJob(admin, id)).toMatchObject({ state, error: { code: 'VM_LOCKED' } });
+      expect((await bob.get('/api/me')).body.usage.vms).toBe(1);
+      expect((await bob.post(`/api/vms/${id}/start`)).body.error.code).toBe('WRONG_STATE');
+      expect((await remove(bob, id)).body.error.code).toBe('ADMIN_ONLY');
+
+      stack.sim.control.patch(stack.vmid(id), { lock: null });
+      expect((await remove(admin, id)).status).toBe(202);
+      await gone(admin, id);
+    },
+  );
+
   it('a backup lock met while starting is named too', async () => {
     const { stack, admin, id } = await setup();
     await stop(admin, id, 'force');

@@ -1,5 +1,5 @@
 // Delete: stop if running, destroy, and only report success once Proxmox says the number is free again.
-import type { JobRow } from '../db/jobs.js';
+import type { JobOptions, JobRow } from '../db/jobs.js';
 import { getVm, type VmRow } from '../db/vms.js';
 import type { ErrorCode } from '../errors.js';
 import { PveUnreachable } from '../proxmox/client.js';
@@ -44,8 +44,12 @@ export async function advanceDelete(ctx: JobCtx, job: JobRow): Promise<void> {
     if (err instanceof Stopped || err instanceof Superseded || ctx.signal.aborted) throw err;
     const error = describeError(ctx, err, 'DELETE_FAILED');
     // A lock (usually the nightly backup) means nothing was removed: give the VM back, so its owner can
-    // simply press Delete again later. It keeps counting towards the limit.
-    const state = error.code === 'VM_LOCKED' ? await realState(ctx, job, 'stopped') : 'delete_failed';
+    // simply press Delete again later. It keeps counting towards the limit. But a VM that was already broken
+    // must stay marked as broken, or its owner could start a half-made VM.
+    const before = (JSON.parse(job.options) as JobOptions).previousState ?? 'delete_failed';
+    const usable = before === 'running' || before === 'stopped';
+    const locked = error.code === 'VM_LOCKED';
+    const state = locked && usable ? await realState(ctx, job, 'stopped') : locked ? before : 'delete_failed';
     finish(ctx, job, { state, vmError: error, jobError: error });
     return;
   }

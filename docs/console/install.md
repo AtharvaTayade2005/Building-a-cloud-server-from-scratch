@@ -237,7 +237,7 @@ Copy the archive off the machine. Keep `app_secret` too, but somewhere else.
 |---|---|---|
 | Console stops at start | A setting is missing or wrong | `podman logs` names the variable |
 | "The servers aren't answering" | Wrong node name, CA file, token, or node down | Repeat the `openssl s_client` check |
-| Login says the address is wrong | `PUBLIC_URL` differs from the browser's address | Make them equal, restart |
+| Login says the address is wrong | `PUBLIC_URL` differs from the browser's address | Make them equal in `console.env`, then make the container again (section 7) |
 | Copy fails with "command timed out" | Storage too slow | Check the 100 Mbit/s links; try again when quiet |
 | "Needs an admin" | The console couldn't prove a leftover VM is its own | Look at that VM ID in Proxmox; remove it by hand **only if** its name matches and it's in the console's number range; then press Delete in the console |
 | A VM stays "busy" for hours with no progress | An internal error stopped its job | `sudo podman restart cloud-console`; it picks the job up again |
