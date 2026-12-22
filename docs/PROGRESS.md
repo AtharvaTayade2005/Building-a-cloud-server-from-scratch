@@ -601,4 +601,4 @@ The command ran twice. The first run made the copy; the second was refused with
 | `qm config 9001` | `name: rocky10-ci`, `boot: order=scsi0`, `agent: enabled=1`, `net0` on `labnet`, no `lock:` line |
 | `rbd ls vmpool` | `vm-101-disk-0`, `vm-9000-disk-0`, `vm-9001-disk-0` |
 
-To confirm: that VM 9000 had already shut down when the copy started.
+Confirmed: VM 9000's shutdown finished `OK` at 14:39:11, 9 seconds before the copy started, so the copy is clean.
