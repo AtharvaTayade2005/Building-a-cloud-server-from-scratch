@@ -159,8 +159,9 @@ describe('VM screen', () => {
     const screen = await (await openScreen(stack, bob, id)).handshake();
     screen.ws.pause();
     for (let i = 0; i < 40; i++) screen.requestUpdate(0); // 40 full screens are about 40 MB
+    // Wait for data to pile up, however busy this computer is; then give it time to grow too far.
+    await waitFor(() => stack.app.stats.maxBuffered > 256 * 1024);
     await new Promise((r) => setTimeout(r, 500));
-    expect(stack.app.stats.maxBuffered).toBeGreaterThan(256 * 1024);
     expect(stack.app.stats.maxBuffered).toBeLessThan(2 * 1024 * 1024);
     screen.ws.resume();
     for (let i = 0; i < 40; i++) await screen.frame();
