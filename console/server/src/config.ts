@@ -15,6 +15,8 @@ export interface Timing {
   shutdownSeconds: number;
   /** How long a restarted VM is given to be started again by Proxmox. */
   rebootStartMs: number;
+  /** How long a task with no time limit may go unanswered, its server listed as off, before it is given up. */
+  nodeLostMs: number;
   /** How often an open VM screen checks that its user may still see it. */
   consoleRecheckMs: number;
 }
@@ -240,6 +242,7 @@ export function loadConfig(env: NodeJS.ProcessEnv, readFile: (p: string) => stri
       visibleWaitMs: 30_000,
       shutdownSeconds: 60,
       rebootStartMs: 60_000,
+      nodeLostMs: 30 * 60_000,
       consoleRecheckMs: 15_000,
     },
   };

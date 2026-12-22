@@ -96,6 +96,11 @@ export async function advanceRollback(ctx: JobCtx, job: JobRow): Promise<void> {
   } catch (err) {
     if (err instanceof Stopped || err instanceof Superseded || ctx.signal.aborted) throw err;
     const error = describeError(ctx, err, 'ROLLBACK_FAILED');
+    // Given up because its server is off: the disks may be half changed, so nobody may start the VM.
+    if (err instanceof TaskStillRunning) {
+      finish(ctx, job, { state: 'cleanup_failed', vmError: error, jobError: error });
+      return;
+    }
     const vmPatch = await syncAfterFailure(ctx, job);
     finish(ctx, job, { ...(await realStatus(ctx, job, 'stopped')), vmPatch, vmError: error, jobError: error });
     return;

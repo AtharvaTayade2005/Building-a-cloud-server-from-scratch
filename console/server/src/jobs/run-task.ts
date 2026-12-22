@@ -4,8 +4,11 @@ import { getVm, type VmRow } from '../db/vms.js';
 import type { ErrorCode } from '../errors.js';
 import { PveError, PveUnreachable } from '../proxmox/client.js';
 import { GuardError, type ManagedVm } from '../proxmox/guard.js';
+import { taskSucceeded } from '../proxmox/parse.js';
 import { guard } from './power.js';
-import { check, JobFailure, MINUTE, retry, save, sleep, Stopped, Superseded, waitTask, type JobCtx } from './wait-task.js';
+import {
+  check, JobFailure, MINUTE, retry, save, sleep, Stopped, Superseded, transientRead, waitTask, type JobCtx,
+} from './wait-task.js';
 
 export interface TaskSpec {
   failure: ErrorCode;
@@ -24,15 +27,16 @@ export interface TaskSpec {
    */
   taskType?: string;
   /**
-   * Stopping the task half way would destroy data, so it is followed until it ends however long that takes. The
-   * job still stops with the console and carries on after the next start. `minutes` then covers only the sending.
+   * Stopping the task half way would destroy data, so it is followed until it ends however long that takes, and
+   * given up only if its server is gone (see followTask). The job still stops with the console and carries on
+   * after the next start. `minutes` then covers only the sending.
    */
   noTimeLimit?: boolean;
   /** Waits for what Proxmox does after the task has succeeded. The task ID stays saved meanwhile. */
   after?: () => Promise<void>;
 }
 
-/** The task took too long, and it was not seen to end: it may still finish. */
+/** The task was given up without having been seen to end: it may still finish. */
 export class TaskStillRunning extends JobFailure {}
 
 const MAX_SENDS = 3;
@@ -52,6 +56,52 @@ async function findTask(ctx: JobCtx, job: JobRow, type: string, deadline: number
   return found.find((t) => !before.has(t.upid))?.upid;
 }
 
+/** True only if Proxmox answers and says so. Not being able to ask is no proof of anything. */
+async function isNodeGone(ctx: JobCtx, node: string): Promise<boolean> {
+  try {
+    return !(await ctx.client.listNodes()).some((n) => n.node === node && n.online);
+  } catch (err) {
+    if (!transientRead(err)) throw err;
+    return false;
+  }
+}
+
+/**
+ * Follows a task that has no time limit. A server that dies would otherwise hold the queue for good, so the task is
+ * given up once, for `nodeLostMs` in a row, its status could not be read and Proxmox listed the server as off or
+ * did not list it. Anything else starts the count again. The count is kept in memory on a clock that cannot be set,
+ * so after a console restart it starts from nothing: that can only make the wait longer.
+ */
+async function followTask(ctx: JobCtx, upid: string, node: string, failure: ErrorCode): Promise<{ ok: boolean; exit: string }> {
+  let goneSince: number | undefined;
+  let wait = ctx.config.timing.taskPollMs;
+  for (;;) {
+    check(ctx);
+    try {
+      const status = await ctx.client.taskStatus(upid);
+      if (!status.running) {
+        const exit = status.exitstatus ?? 'unknown';
+        return { ok: taskSucceeded(exit), exit };
+      }
+      goneSince = undefined;
+      wait = ctx.config.timing.taskPollMs;
+    } catch (err) {
+      check(ctx);
+      if (!transientRead(err)) throw err;
+      if (await isNodeGone(ctx, node)) {
+        goneSince ??= performance.now();
+        if (performance.now() - goneSince >= ctx.config.timing.nodeLostMs) {
+          throw new TaskStillRunning(failure, 'The server doing this is off.');
+        }
+      } else {
+        goneSince = undefined;
+      }
+      wait = Math.min(wait * 2, ctx.config.timing.taskPollMs * 15);
+    }
+    await sleep(ctx, wait);
+  }
+}
+
 export async function runTask(ctx: JobCtx, job: JobRow, spec: TaskSpec): Promise<void> {
   const deadline = ctx.now() + spec.minutes * MINUTE;
   const options = () => JSON.parse(job.options) as JobOptions;
@@ -64,7 +114,10 @@ export async function runTask(ctx: JobCtx, job: JobRow, spec: TaskSpec): Promise
     check(ctx);
     if (job.upid) {
       const upid = job.upid;
-      const result = await waitTask(ctx, upid, spec.noTimeLimit ? Infinity : deadline);
+      // Giving up leaves the task ID saved, so nothing is ever sent again.
+      const result = spec.noTimeLimit
+        ? await followTask(ctx, upid, job.node as string, spec.failure)
+        : await waitTask(ctx, upid, deadline);
       if (result?.ok) await spec.after?.();
       if (!result) {
         let ended = false;

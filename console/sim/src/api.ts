@@ -437,11 +437,11 @@ export function createApi(deps: ApiDeps) {
       return listBridges();
     }
     if (method === 'GET' && path === '/nodes') {
-      return [...state.nodes].map(([node, n]) => ({
+      return [...state.nodes].map(([node, n]) => [node, n.online && !injections.isDown(node)] as const).map(([node, online]) => ({
         node,
-        status: n.online ? 'online' : 'offline',
+        status: online ? 'online' : 'offline',
         // Without Sys.Audit, Proxmox gives names and nothing else.
-        ...(n.online && hasPriv(state, `/nodes/${node}`, 'Sys.Audit')
+        ...(online && hasPriv(state, `/nodes/${node}`, 'Sys.Audit')
           ? { cpu: 0.07, maxcpu: 32, mem: 41 * GIB, maxmem: 128 * GIB, uptime: 93_000 }
           : {}),
       }));

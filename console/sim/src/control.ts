@@ -60,6 +60,11 @@ export class Injections {
     return found;
   }
 
+  /** Whether a server named in a running node_offline injection is down. Uses up none of its `times`. */
+  isDown(node: string): boolean {
+    return this.list.some((a) => a.kind === 'node_offline' && a.node === node && a.left > 0 && (a.until === undefined || a.until > Date.now()));
+  }
+
   clear(): void {
     this.list = [];
   }

@@ -367,3 +367,81 @@ describe('backups', () => {
   });
 });
 
+// A restore has no time limit, so a server that dies under it must not keep the queue for good.
+describe('a server that dies during a restore', () => {
+  const restores = (stack: Stack) => stack.mutations().filter((r) => r.method === 'POST' && /\/qemu$/.test(r.path)).length;
+  const stopped = (stack: Stack) => stack.mutations().some((r) => r.method === 'DELETE' && r.path.includes('/tasks/'));
+  const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  /** A restore of bob's VM that Proxmox is working on. */
+  async function restoring(nodeLostMs: number, otherMs = 300) {
+    const env = await withVm({ ...OPTIONS, timing: { nodeLostMs }, sim: { backups: true, otherMs } });
+    const { stack, bob, id, stop } = env;
+    await stop();
+    await take(stack, bob, id);
+    const backup = await item(bob, id);
+    const begin = async () => {
+      expect((await bob.post(`/api/vms/${id}/backups/${backup}/restore`, { confirmName: 'web' })).status).toBe(202);
+      await waitFor(() => stack.step(id)?.upid);
+    };
+    return { ...env, begin, node: stack.simVm(id)!.node };
+  }
+
+  it('N2 is given up, frees the queue for others, and Delete works once the server is back', async () => {
+    const { stack, admin, bob, id, node, begin } = await restoring(300);
+    const other = await bob.running('other');
+    stack.sim.control.migrate(stack.vmid(other.id), node === 'pve1' ? 'pve3' : 'pve1');
+    await begin();
+    stack.sim.control.inject({ kind: 'node_offline', node, ms: 2500 });
+    const back = Date.now() + 2500;
+    expect((await bob.post(`/api/vms/${other.id}/backups`, { label: 'x' })).status).toBe(202);
+
+    const vm = await ended(stack, bob, id);
+    expect(vm).toMatchObject({ state: 'cleanup_failed', error: { code: 'RESTORE_FAILED', detail: 'The server doing this is off.' } });
+    expect(await ended(stack, bob, other.id)).toMatchObject({ job: null });
+    expect(restores(stack)).toBe(1);
+    expect(stopped(stack)).toBe(false);
+
+    await pause(Math.max(0, back - Date.now()));
+    expect((await admin.delete(`/api/vms/${id}`, { confirmName: 'web' })).status).toBe(202);
+    await waitFor(() => stateOf(stack, id) === 'deleted');
+  });
+
+  it('N2 is given up when the server was removed from the cluster', async () => {
+    const { stack, bob, id, node, begin } = await restoring(300);
+    await begin();
+    stack.sim.state.nodes.delete(node);
+    expect(await ended(stack, bob, id)).toMatchObject({ state: 'cleanup_failed', error: { code: 'RESTORE_FAILED' } });
+    expect(restores(stack)).toBe(1);
+  });
+
+  it('N2 carries on after a short outage of the server', async () => {
+    const { stack, bob, id, node, begin } = await restoring(1500);
+    await begin();
+    stack.sim.control.inject({ kind: 'node_offline', node, ms: 500 });
+    expect(await ended(stack, bob, id)).toMatchObject({ state: 'stopped', job: null });
+    expect(restores(stack)).toBe(1);
+  });
+
+  it('N2 is never given up while Proxmox as a whole cannot be reached', async () => {
+    const { stack, bob, id, begin } = await restoring(200);
+    await begin();
+    stack.sim.control.inject({ kind: 'api_down', ms: 1500 });
+    await pause(1200);
+    expect(stack.step(id)).toMatchObject({ status: 'running' });
+    expect(await ended(stack, bob, id)).toMatchObject({ state: 'stopped', job: null });
+    expect(restores(stack)).toBe(1);
+  });
+
+  it('N2 counts the wait again after a console restart, and does not send the restore again', async () => {
+    const { stack, bob, id, node, begin } = await restoring(800);
+    await begin();
+    stack.sim.control.inject({ kind: 'node_offline', node, ms: 60_000 });
+    await pause(500);
+    await stack.restart();
+    const started = Date.now();
+    expect(await ended(stack, bob, id)).toMatchObject({ state: 'cleanup_failed' });
+    expect(Date.now() - started).toBeGreaterThanOrEqual(700);
+    expect(restores(stack)).toBe(1);
+  });
+});

@@ -160,6 +160,24 @@ describe('snapshots', () => {
     expect(stack.mutations().some((r) => r.method === 'DELETE' && r.path.includes('/tasks/'))).toBe(false);
   });
 
+  it('N2 a rollback on a server that dies is given up and leaves the VM for an admin', async () => {
+    const { stack, admin, bob, id, stop } = await withVm({ timing: { nodeLostMs: 300 }, sim: { otherMs: 300 } });
+    await take(stack, bob, id);
+    await stop();
+    const snap = await item(bob, id);
+    await bob.post(`/api/vms/${id}/snapshots/${snap}/rollback`, { confirmName: 'web' });
+    await waitFor(() => stack.step(id)?.upid);
+    stack.sim.control.inject({ kind: 'node_offline', node: stack.simVm(id)!.node, ms: 3000 });
+    const back = Date.now() + 3000;
+    expect(await ended(stack, bob, id)).toMatchObject({
+      state: 'cleanup_failed', error: { code: 'ROLLBACK_FAILED', detail: 'The server doing this is off.' },
+    });
+    expect(sent(stack, '/rollback')).toBe(1);
+    await new Promise((r) => setTimeout(r, Math.max(0, back - Date.now())));
+    expect((await admin.delete(`/api/vms/${id}`, { confirmName: 'web' })).status).toBe(202);
+    await waitFor(async () => (await bob.get(`/api/vms/${id}`)).status === 404);
+  });
+
   it('N3 a console killed before start at boot is back on resumes and switches it on', async () => {
     const { stack, bob, id, stop } = await withVm();
     await run(stack, bob, id, 'start-at-boot', { enabled: true });
