@@ -351,7 +351,7 @@ Before the copy: the first scheduled 02:00 backup ran (new 2.1 GB archive of VM 
 | 2, 11:11 | `rbd create 'vm-9000-disk-0' error: 'storage-vmpool'-locked command timed out` |
 
 Neither attempt left anything behind (no VM 9000, only `vm-101-disk-0` in `vmpool`).
-VM 101 did not shut down in time and HA force-killed it at 11:07:37. Its disk has not been checked since.
+VM 101 did not shut down in time and HA force-killed it at 11:07:37. See the health check below.
 
 | Check | Result |
 |-------|--------|
@@ -381,3 +381,11 @@ VM 101 did not shut down in time and HA force-killed it at 11:07:37. Its disk ha
 - Most likely cause: the forward clock change made the HA watchdog treat pve1 as frozen and reset it. HA then
   recovered VM 101 on pve3, which explains the move that had no migration task.
 - Rule from now on: never set a node's clock by hand while HA is active.
+
+### VM 101 health check after the force-stop. 22 Dec 2026. **Passed**
+
+| Check (in VM 101's console) | Result |
+|-----------------------------|--------|
+| Boot and root login | normal |
+| `systemctl --failed` | 0 loaded units |
+| Kernel log, XFS on `dm-0` and `sda2` | `Starting recovery`, then `Ending recovery`; no I/O or corruption errors |
