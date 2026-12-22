@@ -1,0 +1,391 @@
+# Progress log: PVMSS and PVE Panel build plan
+
+One entry per step of "Build plan: PVMSS and PVE Panel side by side", in the order it was run.
+No IPs, tokens or passwords are recorded here.
+
+## Shared base
+
+### Step 2.1: Check CephFS (Stage 2, "Check the shared folder"). 21 Dec 2026. **Passed after fix**
+
+Commands (pve1, read-only): `ceph -s`, `ceph fs status`, `pvesm status`
+
+| Check | Expected | Result | OK? |
+|-------|----------|--------|-----|
+| Ceph health | `HEALTH_OK` | `HEALTH_OK` | Yes |
+| Monitors | 3 in quorum | 3 daemons, quorum pve1, pve3, pve4 (leader pve1) | Yes |
+| Managers | 1 active + standbys | pve3 active; standbys pve4, pve1 | Yes |
+| OSDs | 3 up, 3 in | 3 up, 3 in | Yes |
+| Placement groups | all `active+clean` | 97 of 97 `active+clean` (4 pools) | Yes |
+| CephFS | `cephfs` active | `cephfs` active, volumes 1/1 healthy, pools `cephfs_metadata` + `cephfs_data` | Yes |
+| Metadata servers (MDS) | 1 active **with standbys** | `mds: 1/1 daemons up`: only pve1, **no standby** | **No** |
+| Proxmox storage | `cephfs` active | `cephfs`, `local`, `local-lvm`, `vmpool` all active | Yes |
+
+Capacity at this point: 13 GiB used of 33 TiB raw; about 10.3 TiB available per pool (3 copies).
+
+**Problem:** only one MDS (on pve1). If pve1 goes down, CephFS, and with it the backups and
+ISOs stored there, is unavailable until pve1 is back. The VM disks on `vmpool` (RBD) are not
+affected, because RBD doesn't use an MDS.
+
+**Fix (approved and run):** `pveceph mds create` on pve3, checked (`mds: 1/1 daemons up, 1 standby`),
+then on pve4. Both printed "starting service 'ceph-mds@<node>.service'" with no errors.
+
+**Re-check result:**
+
+| Check | Result | OK? |
+|-------|--------|-----|
+| `ceph -s` health | `HEALTH_OK`, 97/97 PGs `active+clean` | Yes |
+| MDS | `mds: 1/1 daemons up, 2 standby` | Yes |
+| `ceph fs status` | pve1 `active`; STANDBY MDS: pve4, pve3 | Yes |
+
+CephFS now keeps working if any one node goes down: a standby takes over as the active MDS.
+
+### Step 2.2a: `cephfs` storage accepts backups. 21 Dec 2026. **Passed**
+
+Command (pve1, read-only): `grep -A6 '^cephfs:' /etc/pve/storage.cfg`
+
+| Setting | Result |
+|---------|--------|
+| path | `/mnt/pve/cephfs` |
+| content | `snippets,iso,import,vztmpl,backup`: includes **backup** |
+| fs-name | `cephfs` |
+
+No change was needed. Next: create the nightly backup job (2.2b).
+
+### Step 2.2b: Create the nightly backup job. 21 Dec 2026. **Passed**
+
+Command (approved, pve1):
+`pvesh create /cluster/backup --schedule 02:00 --storage cephfs --all 1 --mode snapshot --compress zstd --prune-backups keep-last=3 --enabled 1 --comment "Nightly backup to cephfs"`
+
+(The first paste failed with `$'\E[200~pvesh': command not found`, a bracketed-paste marker from
+the terminal; nothing was created. The second paste worked.)
+
+Check: `pvesh get /cluster/backup` (exactly one job) and `cat /etc/pve/jobs.cfg`:
+
+| Setting | Result |
+|---------|--------|
+| schedule | `02:00` daily |
+| storage | `cephfs` |
+| selection | `all 1` (every VM/CT on every node) |
+| mode | `snapshot` |
+| compress | `zstd` |
+| retention | `keep-last=3` |
+| enabled | `1` |
+
+Undo: Datacenter → Backup → Remove, or `pvesh delete /cluster/backup/<job-id>`.
+
+### Step 2.3a: Locate VM 101, check ID 901 is free. 21 Dec 2026. **Passed**
+
+Command (pve1, read-only): `ls /etc/pve/nodes/*/qemu-server/`
+
+| Node | VM configs |
+|------|------------|
+| pve1 | `101.conf` |
+| pve3 | none |
+| pve4 | none |
+
+VM 101 runs on **pve1**, so the backup and restore test run there. No `901.conf` exists, so the
+restore can't overwrite anything. The old Ubuntu VM 100 no longer exists.
+
+### Step 2.3b: Manual backup of VM 101 to cephfs. 21 Dec 2026. **Passed**
+
+Command (approved, pve1): `vzdump 101 --storage cephfs --mode snapshot --compress zstd`
+
+| Item | Result |
+|------|--------|
+| VM | 101 `test-vm`, running; disk `scsi0` = `vmpool:vm-101-disk-0`, 32 GiB |
+| Mode | snapshot (VM kept running; "skipping guest filesystem freeze - disabled in VM options") |
+| Archive | `/mnt/pve/cephfs/dump/vzdump-qemu-101-2026_12_21-12_07_09.vma.zst` |
+| Data | 32.00 GiB read, 28.31 GiB (88%) was empty (sparse) |
+| Archive size | 2.03 GB |
+| Duration | 8 min 26 s (12:07:09 → 12:15:35) |
+| Result | `Backup job finished successfully` |
+
+Observation: write speed to cephfs was mostly 5–14 MiB/s. Every write is stored 3 times, on HDDs,
+over the shared 1 GbE management NIC. Fine for one small VM; worth revisiting (the nic1 storage
+network) before many student VMs are backed up nightly.
+
+Check (read-only): `ls -lh /mnt/pve/cephfs/dump/`: the `.vma.zst` archive (2.1G; `ls -h` rounds
+up) and its `.log` (3.0K), both dated Dec 21 12:15.
+
+### Step 2.3c: Restore VM 101's backup as VM 901. 21 Dec 2026. **Passed without login test (author's decision)**
+
+Command (approved, pve1):
+`qmrestore /mnt/pve/cephfs/dump/vzdump-qemu-101-2026_12_21-12_07_09.vma.zst 901 --storage vmpool --unique 1`
+
+What happened: the command ran **twice**, most likely a double paste. The first run restored VM 901;
+the second refused with `VM 901 already exists on node 'pve1'` and changed nothing.
+
+Read-only checks on VM 901:
+
+| Check | Result | Meaning |
+|-------|--------|---------|
+| `qm config 901` | `name: test-vm`, `scsi0: vmpool:vm-901-disk-0,...,size=32G`, `cpu: host`, 2 cores, 4096 MB, no `lock:` line | Complete restore, not in progress |
+| `meta` | `rtime` = 21 Dec 2026 12:18:10 IST (`ctime` 17 Dec is VM 101's original creation, carried over) | Restored 3 minutes after the backup finished |
+| `net0` | still present, new MAC (`--unique 1`) | To be removed next |
+| `qm status 901` | `stopped` | A restore doesn't start the VM |
+| `rbd ls vmpool` | `vm-101-disk-0`, `vm-901-disk-0` | The copy has its own disk; VM 101's disk is untouched |
+| `grep -a qmrestore /var/log/pve/tasks/index` | `...:qmrestore:901:root@pam: 6B28CDEB OK`, one task only | Restore ran 12:18:10 → 12:27:47 (about 9.5 min) and finished **OK**. The refused second run never started a task |
+
+Then (approved, pve1): `qm set 901 --delete net0` → `update VM 901: -delete net0`; `qm start 901`.
+
+| Check | Result | OK? |
+|-------|--------|-----|
+| `qm status 901` | `status: running` | Yes |
+| `qm config 901` | `boot: order=ide2;scsi0`, `scsi0: vmpool:vm-901-disk-0`, **no `net0`** | Yes |
+| Console login + `hostname` | Skipped: VM 101's login password isn't remembered (the copy has the same one). The author decided the login test isn't required | Skipped |
+
+Note: the plan's check "VM 901 booted and accepted a login" was only partly done. The restore
+task, the disk and a running VM were verified, but no login. VM 101's password should be recovered
+(rd.break reset) or recorded safely before VM 101 is needed again.
+
+### Finding during 2.3c: console login showed a VM with a network card. 21 Dec 2026. **Open**
+
+The author logged in as root on a console with hostname `rocky-vm`. `ip -br a` there showed
+`ens18 UP` with an address on the **management subnet**. VM 901 has no network card, so this was
+most likely **VM 101**, not the copy.
+
+The address shown is **not one the admin assigned for VMs** (the VM IP range is still an open
+question). That risks an IP conflict on the data-centre network. To check: where the address came
+from, whether another device uses it, and whether VM 101 should be disconnected until the admin
+assigns an IP.
+
+Step 2.3d (delete VM 901) is on hold until it's clear which VM is which.
+
+Follow-up checks:
+
+| Check | Result |
+|-------|--------|
+| `qm config 101` on pve1 | **`Configuration file 'nodes/pve1/qemu-server/101.conf' does not exist`**. At 2.3a, VM 101 was on pve1 |
+| `nmcli ... con show ens18` (inside the VM) | `ipv4.method: manual`, an address on the management subnet set **by hand**, gateway = the subnet gateway |
+| `ip neigh show <address>` | not run yet |
+
+**Stopped.** VM 101's config is no longer on pve1: it was either moved to another node or removed.
+The VM 101 backup from 12:07 on cephfs is untouched, so VM 101 can be restored if needed.
+Nothing is to be deleted (including VM 901) until it's clear what happened.
+
+Where VM 101 is (read-only checks):
+
+| Check | Result |
+|-------|--------|
+| `ls /etc/pve/nodes/*/qemu-server/` | pve1: `901.conf`; **pve3: `101.conf`**; pve4: none |
+| `rbd ls vmpool` | `vm-101-disk-0`, `vm-901-disk-0`: both disks intact |
+| Migrate/destroy tasks in pve1's task index | one `qmigrate:101 ... OK`, dated **17 Dec 15:23–15:24 IST** (the earlier live-migration test); no destroy tasks |
+| `ip neigh show <address>` on pve1 | empty: pve1 hasn't talked to that address recently (doesn't prove it's free) |
+
+**Result:** VM 101 is **not lost**. It's on pve3 with its disk intact, so it was moved, not
+deleted. Open question: at 2.3a and during the backup (12:07) VM 101 was on pve1, so it was moved
+again after 12:15 today. That move isn't in pve1's task index yet (to check: recent tasks in
+`/var/log/pve/tasks/active`).
+
+More checks:
+
+| Check | Result |
+|-------|--------|
+| `grep -a qmigrate /var/log/pve/tasks/active` | only the same 17 Dec migration; **no migration task today** |
+| VM 101 `net0` on pve3 | MAC `BC:24:11:09:FD:44` = the console where the author logged in as root, so **that console was VM 101** (its root password was reset, not VM 901's) |
+
+Still open: VM 101 was on pve1 at 2.3a and during the backup, and is now listed on pve3, with no
+migration task recorded today. Next check: which node actually runs VM 101's process (`kvm -id 101`),
+to make sure it runs on exactly one node.
+
+Process check (read-only):
+
+| Node | `pgrep -af "kvm -id 101 "` | `qm status 101` |
+|------|----------------------------|-----------------|
+| pve1 | no output | n/a |
+| pve3 | one `/usr/bin/kvm -id 101 -name test-vm ...` process (disk `vmpool/vm-101-disk-0`, MAC `BC:24:11:09:FD:44`) | `running` |
+
+**Passed:** VM 101 runs on exactly one node (pve3), and its config is on the same node. No risk of
+two copies writing to the same disk.
+
+How it moved from pve1 (2.3a, re-checked from the screenshot) to pve3 is still unexplained: no
+migration task today in pve1's task files. Optional: check the VM 101 task history on pve1 and pve3.
+
+### VM 101 network disconnected until the admin assigns an IP. 21 Dec 2026. **Passed**
+
+Change (approved, web UI): pve3 → VM 101 → Hardware → Network Device (net0) → Edit → **Disconnect**.
+
+Check (pve1, read-only): `grep net0 /etc/pve/nodes/pve3/qemu-server/101.conf` →
+`net0: virtio=BC:24:11:09:FD:44,bridge=vmbr0,firewall=1,link_down=1`
+
+VM 101 keeps running, but it's off the network, so its hand-set address can't clash with another
+device. Undo: untick Disconnect, once the admin has assigned a VM address and it has been set with
+`nmcli` inside the VM.
+
+### Step 2.3d: Delete the test copy VM 901. 21 Dec 2026. **Passed**
+
+Commands (explicit approval, pve1): `qm stop 901`, `qm destroy 901 --purge`
+(output included "purging VM 901 from related configurations").
+
+| Check | Result |
+|-------|--------|
+| `ls /etc/pve/nodes/*/qemu-server/` | only `101.conf`, under pve3 |
+| `rbd ls vmpool` | only `vm-101-disk-0` |
+
+VM 101, its disk, the backup file and the nightly job are unchanged.
+
+**Restore test summary (2.3):** backup taken (2.03 GB, 8.5 min), restored as a copy (about 9.5 min, task
+OK), copy started without a network card, copy deleted. The login test on the copy was skipped.
+
+### Step 2.4: One backup copy off the cluster. 21 Dec 2026. **Passed**
+
+Copied with `scp` (run on the laptop; read-only on the server) into a `pve-backups` folder in the
+author's Windows profile, **outside** the Git project: the VM 101 `.vma.zst` archive and its `.log`.
+
+| Where | SHA256 of `vzdump-qemu-101-2026_12_21-12_07_09.vma.zst` |
+|-------|-----------------------------------------------------------|
+| pve1 (`sha256sum`) | `88c8ca2cdd25e8c7bc71bc5232af05d414c87a3bbc85df8767e4a79320675285` |
+| laptop (`certutil -hashfile ... SHA256`) | `88c8ca2cdd25e8c7bc71bc5232af05d414c87a3bbc85df8767e4a79320675285` |
+
+Identical, so the off-cluster copy is complete and undamaged.
+
+### Shared base step 2 (Backups): **Done**
+
+| Plan item | Status |
+|-----------|--------|
+| CephFS (with standby MDS) | Done (2.1) |
+| Nightly job: 02:00, all VMs, snapshot, zstd, keep 3, to `cephfs` | Done (2.2) |
+| Restore test | Done (2.3); restore and boot verified, login on the copy skipped |
+| One copy off the cluster | Done (2.4) |
+
+Open items from this step: VM 101 is on pve3 (how it moved there today is unexplained) and its
+network is disconnected until the admin assigns a VM IP. VM 101's root password was reset; keep it
+outside the repo.
+
+## Shared base step 3: Network for PVMSS (VXLAN zone `pilot`, VNet `labnet`)
+
+### Step 3.0: Pre-checks before the SDN change. 21 Dec 2026. **Passed on all three nodes**
+
+| Check (pve1, read-only) | Result |
+|-------------------------|--------|
+| `pvesh get /cluster/sdn/zones` | empty, no zones yet |
+| `pvesh get /cluster/sdn/vnets` | empty, no VNets yet |
+| `grep -n "interfaces.d" /etc/network/interfaces` | line 29: `source /etc/network/interfaces.d/*` |
+| `ifquery --check -a` | all `[pass]`: `lo`, `nic1` (static, private /24), `vmbr0` (bridge-ports `nic0`, management address) |
+
+Finding: `nic1` already has a static private address, so a second network on nic1 exists on pve1.
+The older notes said nic1 was "not set". To confirm on pve3 and pve4, and update the docs.
+
+| Check (pve3, read-only) | Result |
+|-------------------------|--------|
+| `grep -n "interfaces.d" ...` | line 29: `source /etc/network/interfaces.d/*` |
+| `ifquery --check -a` | all `[pass]`: `lo`, `nic1` (static, same private /24 as pve1), `vmbr0` (bridge-ports `nic0` + `fwpr101p0`) |
+
+- `fwpr101p0` is VM 101's firewall port on `vmbr0`, which confirms again that VM 101 runs on pve3.
+- pve3's management address answers the old open question about which of pve3/pve4 has which
+  address (the mapping is recorded outside this file).
+
+| Check (pve4, read-only) | Result |
+|-------------------------|--------|
+| `grep -n "interfaces.d" ...` | line 29: `source /etc/network/interfaces.d/*` |
+| `ifquery --check -a` | all `[pass]`: `lo`, `nic1` (static, same private /24), `vmbr0` (bridge-ports `nic0`) |
+
+All three nodes: no existing SDN config, the SDN include line is present, and the running network
+matches the config files. Node-to-address mapping is now confirmed for all three nodes, and each
+node has its own address on the nic1 network.
+
+### Step 3.1: Create VXLAN zone `pilot` and VNet `labnet`. 21 Dec 2026. **Passed**
+
+Commands (approved, pve1):
+1. `pvesh create /cluster/sdn/zones --zone pilot --type vxlan --peers <the three management addresses> --mtu 1450`
+2. `pvesh create /cluster/sdn/vnets --vnet labnet --zone pilot --tag 10001 --isolate-ports 1`
+   (it succeeded, which needs the `pilot` zone to exist)
+3. `pvesh set /cluster/sdn` → "reloading network config" on pve1, pve3, pve4; task `reloadnetworkall`
+
+| Node | `ip -br link show labnet` |
+|------|---------------------------|
+| pve1 | `labnet UP ... <BROADCAST,MULTICAST,UP,LOWER_UP>` |
+| pve3 | `labnet UP ... <BROADCAST,MULTICAST,UP,LOWER_UP>` |
+| pve4 | `labnet UP ... <BROADCAST,MULTICAST,UP,LOWER_UP>` |
+
+SSH and the web UI stayed up during the reload. No firewall change.
+
+For later: when the Proxmox firewall is turned on, allow UDP 4789 (VXLAN) between the nodes.
+Known limit (from the plan): VMs on different nodes can reach each other on `labnet`.
+
+## Shared base step 4: Template 9000 for PVMSS
+
+### Step 4.0: Pre-checks. 21 Dec 2026. **Passed (ISO missing; to upload next)**
+
+| Check (pve1, read-only) | Result |
+|-------------------------|--------|
+| `ha-manager status` | quorum OK; CRM master pve4; LRM active on pve3; **`service vm:101 (pve3, started)`**: VM 101 is under HA |
+| `ls /etc/pve/nodes/*/qemu-server/` | only `101.conf` (pve3), so IDs 9000 and 902 are free |
+| `ls -lh /mnt/pve/cephfs/template/iso/` | empty, so the Rocky 10 DVD ISO still needs uploading |
+| `df -h /mnt/pve/cephfs` | 11T size, 2.1G used, 11T free (1%) |
+
+Findings:
+- VM 101 is managed by **HA**, which is the likely reason it moved from pve1 to pve3 today without a
+  migration task in pve1's log (HA starts or recovers it on the node it picks). Because of HA, VM 101
+  must be stopped and started with `ha-manager set vm:101 --state stopped|started`, not `qm stop`.
+  Otherwise HA starts it again.
+- CephFS is mounted through the **nic1** addresses, so the Ceph public network already runs on the
+  nic1 network, not on the management network. The older docs need updating.
+
+### Step 4.1: Rocky DVD ISO for the template. 21 to 22 Dec 2026. **Passed**
+
+| Check (read-only) | Result |
+|-------------------|--------|
+| `cat /etc/rocky-release` in VM 101 | `Rocky Linux release 10.3 (Red Quartz)` |
+| `ls -lh /mnt/pve/cephfs/template/iso/` on pve1 | empty (`total 0`) before the upload |
+
+Needed: `Rocky-10.3-x86_64-dvd1.iso` (same minor version as VM 101, so the DVD packages match the
+installed system), checked against Rocky's published SHA256, uploaded to `cephfs` → ISO Images.
+
+The author downloaded the ISO on the laptop and copied it to `cephfs` with `scp`. Checks on 22 Dec:
+
+| Check (read-only) | Result |
+|-------------------|--------|
+| Rocky's published `CHECKSUM` | `de2e4426cd5177ff9f4760bfa2b5b4dea44f771dfef5daeffde1680d6223e1d0`, 10823598080 bytes |
+| `certutil -hashfile ... SHA256` on the laptop | same SHA256 |
+| `ls -l` on pve1 | 10823598080 bytes |
+| `sha256sum` on pve1 | same SHA256 |
+
+### Step 4.2: Copy VM 101 to VM 9000. 22 Dec 2026. **Blocked: Ceph network runs at 100 Mbit/s**
+
+Before the copy: the first scheduled 02:00 backup ran (new 2.1 GB archive of VM 101 on `cephfs`).
+
+| Attempt | Result |
+|---------|--------|
+| 1, 11:06 | `can't lock file ... lock-101.conf`: VM 101 was still shutting down |
+| 2, 11:11 | `rbd create 'vm-9000-disk-0' error: 'storage-vmpool'-locked command timed out` |
+
+Neither attempt left anything behind (no VM 9000, only `vm-101-disk-0` in `vmpool`).
+VM 101 did not shut down in time and HA force-killed it at 11:07:37. See the health check below.
+
+| Check | Result |
+|-------|--------|
+| `ceph -s`, `ceph health detail` | `HEALTH_OK`, 3 OSDs up/in, 97 PGs active+clean |
+| `rados bench -p vmpool 10 write -t 4` on pve3 | 6.6 MB/s, average latency 2.4 s, max 3.8 s; test objects removed |
+| `network` lines in `ceph.conf` | public and cluster network are both on nic1 |
+| `ethtool nic1` on pve1, pve3, pve4 | **100Mb/s** on all three, although each port supports and advertises 1000baseT |
+| nic0 speed on pve3 | 1000 Mbit/s |
+| nic1 counters on pve3 | 0 errors, 594 dropped of about 48.7 million sent |
+| Node uptimes | pve1 about 23 h, pve3 about 4 days, pve4 about 5.9 days |
+
+- The 100 Mbit/s links explain the slow writes: the primary OSD sends two replica copies over a link that
+  carries at most about 12 MB/s. All three nodes being the same points to the switch (not confirmed).
+  Whether this also caused the `rbd create` timeout is not proven.
+- Kernel log for nic1 on all three nodes: every link came up at 100 Mbps, with no "Link Speed was
+  downgraded" message, so the switch is more likely than the cables (still not confirmed).
+- On 18 Dec, pve4's nic1 link was down from 11:34:58 to 11:42:47, and pve3's came up at 11:42:46. The same
+  moment on two nodes suggests both use one switch that was off or disconnected for about 8 minutes.
+- pve1's current boot started on 21 Dec at about 12:43.
+- Open: the switch's make and model.
+
+### Finding: why pve1 restarted on 21 Dec. 22 Dec 2026. **Explained**
+
+- pve1's previous log ends at 12:45:00 with `Forward time jump detected!`, `pve-ha-crm: loop took too long
+  (199 seconds)` and `watchdog expired`. The next boot is stamped about 12:43, earlier than that last line.
+- The author confirmed setting pve1's clock by hand at that time (and changing pve1's root password).
+- Most likely cause: the forward clock change made the HA watchdog treat pve1 as frozen and reset it. HA then
+  recovered VM 101 on pve3, which explains the move that had no migration task.
+- Rule from now on: never set a node's clock by hand while HA is active.
+
+### VM 101 health check after the force-stop. 22 Dec 2026. **Passed**
+
+| Check (in VM 101's console) | Result |
+|-----------------------------|--------|
+| Boot and root login | normal |
+| `systemctl --failed` | 0 loaded units |
+| Kernel log, XFS on `dm-0` and `sda2` | `Starting recovery`, then `Ending recovery`; no I/O or corruption errors |
