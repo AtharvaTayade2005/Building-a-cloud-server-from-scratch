@@ -54,9 +54,10 @@ export class AuthService {
       })
       .immediate();
     if (!result) {
+      // Recorded as about the account, not by it: its owner sees the attempt but not the other person's address.
       addAudit(db, {
-        at: now(), actorId: found?.id, actorName: found?.username ?? input.username.slice(0, 32), action: 'login',
-        result: 'denied', address: input.address,
+        at: now(), actorName: found?.username ?? input.username.slice(0, 32), action: 'login', targetType: 'user',
+        targetId: found?.username, targetOwnerId: found?.id, result: 'denied', address: input.address,
       });
       throw new AppError(401, 'BAD_LOGIN');
     }

@@ -81,6 +81,9 @@ async function sendClone(ctx: JobCtx, job: JobRow): Promise<void> {
       if (err instanceof PveError && /already (exists|in use)/i.test(err.pveMessage)) {
         // On a second attempt the existing VM may be our own first copy: investigate instead.
         if (options(job).resent) return save(ctx, job, { step: 'reconcile' });
+        if (ctx.now() >= deadline) throw err;
+        // Pause, so two answers that disagree cannot make a busy loop.
+        await sleep(ctx, ctx.config.timing.taskPollMs);
         return save(ctx, job, { step: 'prepare', submitted_at: null });
       }
       throw err;

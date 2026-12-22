@@ -82,6 +82,8 @@ export class ProxmoxClient {
         // A new connection each time: a stale kept-alive one would look like a lost reply.
         agent: false,
         ca: this.opts.ca,
+        // Stated explicitly, so no environment setting can switch the certificate check off.
+        rejectUnauthorized: true,
         headers: {
           authorization: this.authorization,
           ...(body === undefined
@@ -277,6 +279,7 @@ export class ProxmoxClient {
     url.searchParams.set('vncticket', p.ticket);
     return new WebSocket(url, 'binary', {
       ca: this.opts.ca,
+      rejectUnauthorized: true,
       headers: { authorization: this.authorization },
       perMessageDeflate: false,
       handshakeTimeout: this.opts.timeoutMs,

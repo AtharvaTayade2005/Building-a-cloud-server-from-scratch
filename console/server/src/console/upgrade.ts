@@ -38,6 +38,12 @@ export function attachUpgrade(server: Server, deps: UpgradeDeps): { destroyAll()
     handleProtocols: () => 'console.v1',
   });
 
+  /** The same rule as for web requests: trust the proxy's header only when told there is a proxy. */
+  const addressOf = (req: IncomingMessage) => {
+    const forwarded = ctx.config.trustProxy ? String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1)?.trim() : '';
+    return forwarded || req.socket.remoteAddress;
+  };
+
   /** All checks, in order, with no await between them and the registration of the screen. */
   function admit(req: IncomingMessage): { user: UserRow; session: SessionRow; vm: VmRow } {
     const path = /^\/api\/vms\/([A-Za-z0-9_-]{1,64})\/console$/.exec(req.url ?? '');
@@ -120,7 +126,7 @@ export function attachUpgrade(server: Server, deps: UpgradeDeps): { destroyAll()
         });
         addAudit(ctx.db, {
           at: ctx.now(), actorId: user.id, actorName: user.username, action: 'vm.screen', targetType: 'vm',
-          targetId: vm.public_id, targetOwnerId: vm.owner_id, result: 'ok', address: req.socket.remoteAddress, detail: vm.name,
+          targetId: vm.public_id, targetOwnerId: vm.owner_id, result: 'ok', address: addressOf(req), detail: vm.name,
         });
       });
     };
