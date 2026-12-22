@@ -684,3 +684,10 @@ VM 902's console.
 - **Open, needed before the pilot:** how student VMs on `labnet` get their addresses. The fix for the slow boot
   depends on that. It doesn't block testing PVMSS's create, start, stop and console functions.
 - For the student instructions: Rocky refuses short or simple passwords at the first login.
+
+#### Test copy VM 902 deleted. 22 Dec 2026. **Passed**
+
+`qm destroy 902 --purge` on pve1, after VM 902 was shut down.
+Left on the cluster: VMs 101, 9000 (template) and 9001; disks `base-9000-disk-0`, `vm-101-disk-0`, `vm-9001-disk-0`.
+
+**Shared base step 4 (template 9000 for PVMSS): done.** VM 9001 for PVE Panel still needs `cloud-init` and its own clean-up.
