@@ -586,3 +586,19 @@ between student VMs must therefore be enforced by Proxmox, not by settings insid
 
 - The starting password was set by the author (not recorded here). `passwd` warned that it is weak.
 - Login, the forced change and `sudo` are still to be tested, on a copy.
+
+### Step 4.4a: Copy VM 9000 to VM 9001 for PVE Panel. 22 Dec 2026. **Passed**
+
+Command (pve1): `qm clone 9000 9001 --name rocky10-ci --full`. The copy was made before VM 9000 is locked and loses the
+DVD, because VM 9001 still needs root and the DVD to install `cloud-init`.
+
+The command ran twice. The first run made the copy; the second was refused with
+`unable to create VM 9001: config file already exists` and changed nothing.
+
+| Check (pve1, read-only) | Result |
+|-------------------------|--------|
+| Task index, `qmclone:9000` | one task, `OK`; 14:39:20 to 14:49:52, 10 min 32 s |
+| `qm config 9001` | `name: rocky10-ci`, `boot: order=scsi0`, `agent: enabled=1`, `net0` on `labnet`, no `lock:` line |
+| `rbd ls vmpool` | `vm-101-disk-0`, `vm-9000-disk-0`, `vm-9001-disk-0` |
+
+To confirm: that VM 9000 had already shut down when the copy started.
