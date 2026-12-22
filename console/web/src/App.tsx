@@ -10,6 +10,7 @@ import { Dashboard } from './pages/Dashboard.tsx';
 import { Launch } from './pages/Launch.tsx';
 import { Login } from './pages/Login.tsx';
 import { NotFound } from './pages/NotFound.tsx';
+import { SshKeys } from './pages/SshKeys.tsx';
 import { Templates } from './pages/Templates.tsx';
 import { Users } from './pages/Users.tsx';
 import { VmDetails } from './pages/VmDetails.tsx';
@@ -36,6 +37,7 @@ export function App() {
         <Route path="/vms" element={<Vms />} />
         <Route path="/vms/:id/:tab?" element={<VmDetails />} />
         <Route path="/launch" element={<Launch />} />
+        <Route path="/keys" element={<SshKeys />} />
         <Route path="/password" element={<ChangePassword />} />
         <Route path="/admin/users" element={adminOnly(<Users />)} />
         <Route path="/admin/templates" element={adminOnly(<Templates />)} />

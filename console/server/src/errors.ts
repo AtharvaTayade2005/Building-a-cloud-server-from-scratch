@@ -53,6 +53,8 @@ export const ERROR_MESSAGES = {
   SIZE_MISMATCH: "The VM's processors or memory differ from what the console allows.",
   ACTION_UNKNOWN: 'The console cannot tell whether this happened.',
   POWER_FAILED: 'The VM did not do what was asked of it.',
+  KEY_NOT_FOUND: 'This SSH key does not exist.',
+  TOO_MANY_KEYS: 'You can save at most 10 SSH keys.',
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_MESSAGES;

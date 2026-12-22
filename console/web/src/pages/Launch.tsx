@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import type { Limits, Me, Options, SizeId, SizeOption, TemplateOption } from '../../../server/src/api-types.ts';
+import type { Limits, Me, Options, SizeId, SizeOption, SshKey, TemplateOption } from '../../../server/src/api-types.ts';
 import { api, ApiError } from '../api.ts';
 import { Alert, ErrorAlert } from '../components/Alert.tsx';
 import { Field } from '../components/Field.tsx';
@@ -23,9 +23,9 @@ export function sizeProblem(size: SizeOption, limits: Limits, usage: Limits, tem
   return null;
 }
 
-async function load(): Promise<{ me: Me; options: Options }> {
-  const [me, options] = await Promise.all([api.me(), api.options()]);
-  return { me, options };
+async function load(): Promise<{ me: Me; options: Options; keys: SshKey[] }> {
+  const [me, options, keys] = await Promise.all([api.me(), api.options(), api.keys()]);
+  return { me, options, keys: keys.items };
 }
 
 export function Launch() {
@@ -42,7 +42,7 @@ export function Launch() {
   );
 }
 
-function Wizard({ me, options }: { me: Me; options: Options }) {
+function Wizard({ me, options, keys }: { me: Me; options: Options; keys: SshKey[] }) {
   const navigate = useNavigate();
   const keysId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -53,6 +53,7 @@ function Wizard({ me, options }: { me: Me; options: Options }) {
   const [ciUser, setCiUser] = useState('student');
   const [password, setPassword] = useState('');
   const [sshKeys, setSshKeys] = useState('');
+  const [keyIds, setKeyIds] = useState<number[]>([]);
   const [error, setError] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -66,7 +67,9 @@ function Wizard({ me, options }: { me: Me; options: Options }) {
   const template = options.templates.find((t) => t.id === templateId);
   const chosen = options.sizes.find((s) => s.id === size);
   const ahead = options.createsRunning + options.createsQueued;
-  const noLogin = password === '' && sshKeys.trim() === '';
+  const chosenKeys = keys.filter((k) => keyIds.includes(k.id));
+  const hasKeys = chosenKeys.length > 0 || sshKeys.trim() !== '';
+  const noLogin = password === '' && !hasKeys;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -79,6 +82,7 @@ function Wizard({ me, options }: { me: Me; options: Options }) {
         name, templateId, size: chosen.id, ciUser,
         ...(password ? { password } : {}),
         ...(sshKeys.trim() ? { sshKeys: sshKeys.trim() } : {}),
+        ...(chosenKeys.length ? { sshKeyIds: chosenKeys.map((k) => k.id) } : {}),
       });
       navigate(`/vms/${vm.id}`);
     } catch (e) {
@@ -146,8 +150,19 @@ function Wizard({ me, options }: { me: Me; options: Options }) {
               hint="Not root. This user can run admin commands with sudo." value={ciUser} onChange={(e) => setCiUser(e.target.value)} />
             <Field label="Password in the VM" type="password" autoComplete="new-password" minLength={8} maxLength={128} required={noLogin}
               hint="At least 8 characters. You need it to log in on the VM screen. The console doesn't keep it, so remember it." value={password} onChange={(e) => setPassword(e.target.value)} />
+            {keys.length > 0 ? (
+              <fieldset className="choices">
+                <legend>Your saved SSH keys</legend>
+                {keys.map((k) => (
+                  <label key={k.id} className="choice">
+                    <input type="checkbox" checked={keyIds.includes(k.id)} onChange={(e) => setKeyIds(e.target.checked ? [...keyIds, k.id] : keyIds.filter((id) => id !== k.id))} />
+                    <span><strong>{k.name}</strong><span className="hint">{k.fingerprint}</span></span>
+                  </label>
+                ))}
+              </fieldset>
+            ) : <p className="hint">You can save a key under <Link to="/keys">SSH keys</Link> to use it again and again.</p>}
             <div className="field">
-              <label htmlFor={keysId}>SSH public keys (optional)</label>
+              <label htmlFor={keysId}>{keys.length > 0 ? 'Other SSH public keys (optional)' : 'SSH public keys (optional)'}</label>
               <textarea id={keysId} rows={3} spellCheck={false} aria-describedby={`${keysId}-hint`} placeholder="ssh-ed25519 AAAA… you@laptop" value={sshKeys} onChange={(e) => setSshKeys(e.target.value)} />
               <p id={`${keysId}-hint`} className="hint">One per line. Paste the file that ends in .pub, never the private key.</p>
             </div>
@@ -160,7 +175,7 @@ function Wizard({ me, options }: { me: Me; options: Options }) {
               <dt>Name</dt><dd>{name}</dd>
               <dt>Template</dt><dd>{template?.name ?? 'No longer available. Go back and choose another.'}</dd>
               <dt>Size</dt><dd>{chosen ? `${SIZE_NAME[chosen.id]}: ${specs(chosen)}` : 'Not chosen'}</dd>
-              <dt>VM login</dt><dd>{ciUser}, with {[password && 'a password', sshKeys.trim() && 'SSH keys'].filter(Boolean).join(' and ')}</dd>
+              <dt>VM login</dt><dd>{ciUser}, with {[password && 'a password', hasKeys && 'SSH keys'].filter(Boolean).join(' and ')}</dd>
               <dt>Network</dt><dd>Isolated lab network</dd>
             </dl>
             <p>{ahead > 0 ? `${ahead} other ${ahead === 1 ? 'VM is' : 'VMs are'} being created first. ` : ''}Copying the template can take many minutes. You can close this page while it runs.</p>

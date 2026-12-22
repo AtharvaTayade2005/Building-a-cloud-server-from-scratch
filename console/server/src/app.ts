@@ -20,6 +20,7 @@ import { clientFor, PveError, PveUnreachable } from './proxmox/client.js';
 import { GuardError } from './proxmox/guard.js';
 import { adminRoutes } from './routes/admin.js';
 import { authRoutes } from './routes/auth.js';
+import { keyRoutes } from './routes/keys.js';
 import { miscRoutes } from './routes/misc.js';
 import type { RouteDeps } from './routes/route.js';
 import { vmFeatureRoutes } from './routes/vm-features.js';
@@ -155,6 +156,7 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
   authRoutes(deps);
   vmRoutes(deps);
   vmFeatureRoutes(deps);
+  keyRoutes(deps);
   adminRoutes(deps);
 
   const stats = { maxBuffered: 0 };

@@ -71,6 +71,7 @@ export interface VmPatch {
   /** Changes waiting for the next start; null drops them all. */
   pending?: Record<string, string | number> | null;
   paused?: boolean;
+  agent?: SimVm['agent'];
 }
 
 export interface SimControl {
@@ -117,6 +118,7 @@ export function createControl(state: SimState, injections: Injections, statusLag
       }
       if (p.status) setStatus(vm, p.status, statusLagMs);
       if (p.paused !== undefined) vm.paused = p.paused;
+      if (p.agent) vm.agent = p.agent;
       if (p.pending === null) delete vm.pending;
       else if (p.pending) vm.pending = { ...vm.pending, ...p.pending };
       if (p.pool === null) delete vm.pool;

@@ -4,8 +4,10 @@ import { z } from 'zod';
 import type { UserRow } from '../db/users.js';
 import { getVm, type VmRow } from '../db/vms.js';
 import { loadVmFor, type Need } from '../services/access.js';
+import { liveOf, metricsOf, tasksOf } from '../services/vm-live.js';
 import { empty, parse, route, type RouteDeps } from './route.js';
 
+const metricsQuery = z.strictObject({ range: z.enum(['hour', 'day', 'week', 'month']).default('hour') });
 const sizeBody = z.strictObject({ size: z.enum(['small', 'medium', 'large']) });
 const bootBody = z.strictObject({ enabled: z.boolean() });
 const notesBody = z
@@ -34,6 +36,14 @@ export function vmFeatureRoutes(deps: RouteDeps): void {
   }
   job('size', sizeBody, (user, vm, input, address) => actions.changeSize(user, vm, input.size, address));
   job('start-at-boot', bootBody, (user, vm, input, address) => actions.setStartAtBoot(user, vm, input.enabled, address));
+
+  /** A GET that asks Proxmox about the VM as it is now. */
+  const read = (name: string, answer: (vm: VmRow, req: FastifyRequest) => Promise<unknown>) =>
+    route(deps, { method: 'GET', url: `/api/vms/:id/${name}`, access: 'user' }, (req, _reply, { user }) => answer(load(req, user, 'view'), req));
+
+  read('live', (vm) => liveOf(ctx, vm));
+  read('metrics', async (vm, req) => ({ items: await metricsOf(ctx, vm, parse(metricsQuery, req.query).range) }));
+  read('tasks', async (vm) => ({ items: await tasksOf(ctx, vm) }));
 
   route(deps, { method: 'PATCH', url: '/api/vms/:id', access: 'user' }, (req, _reply, { user }) => {
     const vm = load(req, user, 'control');

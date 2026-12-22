@@ -2,6 +2,7 @@
 // Needs: npm run build. Run: npm run test:e2e
 import { spawn } from 'node:child_process';
 import { strict as assert } from 'node:assert';
+import { generateKeyPairSync } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createInterface } from 'node:readline';
@@ -21,6 +22,12 @@ const info = await new Promise((resolve, reject) => {
 const { url, adminUser, adminPassword } = info;
 // The log-in passwords are made up for each run.
 const newPassword = () => `e2e ${crypto.randomUUID()}`;
+// A public key made for this run.
+const publicKey = (() => {
+  const raw = generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'der' }).subarray(-32);
+  const field = (b) => Buffer.concat([Buffer.from([0, 0, 0, b.length]), b]);
+  return `ssh-ed25519 ${Buffer.concat([field(Buffer.from('ssh-ed25519')), field(raw)]).toString('base64')} asha@laptop`;
+})();
 
 const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
 const problems = [];
@@ -94,6 +101,14 @@ try {
   const asha = await person();
   await firstLogin(asha, 'asha', aliceTemp);
   await shot(asha, '03-dashboard-empty');
+  // She saves a public key first, to tick it when launching.
+  await asha.getByRole('link', { name: 'SSH keys' }).click();
+  await asha.getByLabel('Name', { exact: true }).fill('laptop');
+  await asha.getByLabel('Public key').fill(publicKey);
+  await asha.getByRole('button', { name: 'Save key' }).click();
+  await asha.getByRole('cell', { name: /SHA256:/ }).waitFor();
+  await shot(asha, '22-ssh-keys');
+  await asha.getByRole('link', { name: 'Dashboard', exact: true }).click();
   await asha.getByRole('link', { name: 'Launch a VM' }).first().click();
   const next = () => asha.getByRole('button', { name: 'Next' }).click();
   await asha.getByLabel('Name', { exact: true }).fill('web-server');
@@ -103,6 +118,7 @@ try {
   await shot(asha, '04-launch-size');
   await next();
   await asha.getByLabel('Password in the VM', { exact: true }).fill(newPassword());
+  await asha.getByRole('checkbox', { name: /laptop/ }).check();
   await shot(asha, '05-launch-login');
   await next();
   await shot(asha, '06-launch-review');
@@ -176,6 +192,30 @@ try {
   assert(vmWide <= 360, `the VM page is ${vmWide}px wide and scrolls sideways`);
   await vmPhone.getByText('More', { exact: true }).click();
   await shot(vmPhone, '21-vm-phone-menu');
+  // Graphs and Proxmox's own task list.
+  await asha.locator('.facts').getByText(/192\.168\.100\./).waitFor();
+  await asha.getByRole('link', { name: 'Monitoring' }).click();
+  await asha.getByRole('img', { name: /^Processor\./ }).waitFor();
+  await shot(asha, '23-vm-monitoring');
+  await asha.getByRole('link', { name: 'Activity', exact: true }).click();
+  await asha.getByRole('heading', { name: 'Proxmox tasks' }).waitFor();
+  await asha.getByRole('cell', { name: 'Reboot', exact: true }).waitFor();
+  await shot(asha, '24-vm-activity');
+  await vmPhone.goto(`${vmUrl}/monitoring`);
+  await vmPhone.getByRole('img', { name: /^Disk\./ }).waitFor();
+  await shot(vmPhone, '25-vm-monitoring-phone');
+  for (const tab of ['monitoring', 'activity']) {
+    await vmPhone.goto(`${vmUrl}/${tab}`);
+    await vmPhone.getByRole('heading', { name: tab === 'monitoring' ? 'Monitoring' : 'Proxmox tasks' }).waitFor();
+    const size = await vmPhone.evaluate(() => document.documentElement.scrollWidth);
+    assert(size <= 360, `the ${tab} tab is ${size}px wide and scrolls sideways`);
+  }
+  await asha.emulateMedia({ colorScheme: 'dark' });
+  await asha.goto(`${vmUrl}/monitoring`);
+  await asha.getByRole('img', { name: /^Processor\./ }).waitFor();
+  await shot(asha, '26-vm-monitoring-dark');
+  await asha.emulateMedia({ colorScheme: 'light' });
+  await asha.goto(vmUrl);
   // Back to the screen, for the check below that disabling the account closes it.
   await header.getByRole('link', { name: 'Open screen' }).click();
   await asha.getByText('Connected', { exact: true }).waitFor();

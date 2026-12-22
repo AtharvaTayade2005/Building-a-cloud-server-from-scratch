@@ -12,6 +12,7 @@ const attempts = (client: Client, id: string) => [
   client.post(`/api/vms/${id}/size`, { size: 'medium' }),
   client.post(`/api/vms/${id}/start-at-boot`, { enabled: true }),
   client.patch(`/api/vms/${id}`, { notes: 'mine now' }),
+  ...['live', 'metrics', 'tasks'].map((path) => client.get(`/api/vms/${id}/${path}`)),
 ];
 
 describe('ownership', () => {

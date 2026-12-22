@@ -3,7 +3,8 @@ import type { Vm } from '../../../../server/src/api-types.ts';
 import { api, ApiError } from '../../api.ts';
 import { ErrorAlert } from '../../components/Alert.tsx';
 import { Field } from '../../components/Field.tsx';
-import { gb, when } from '../../format.ts';
+import { gb, lasting, when } from '../../format.ts';
+import { usePolling } from '../../usePolling.ts';
 
 export function Overview({ vm, onChange }: { vm: Vm; onChange(): Promise<void> }) {
   return (
@@ -15,6 +16,7 @@ export function Overview({ vm, onChange }: { vm: Vm; onChange(): Promise<void> }
         <dt>Memory</dt><dd>{gb(vm.memoryMb)}</dd>
         <dt>Disk</dt><dd>{vm.diskGb} GB</dd>
         <dt>Network</dt><dd>Isolated lab network</dd>
+        {vm.state === 'running' && <Live vm={vm} />}
         <dt>Start at boot</dt><dd>{vm.startAtBoot ? 'On' : 'Off'}</dd>
         {vm.tags.length > 0 && <><dt>Tags</dt><dd>{vm.tags.join(', ')}</dd></>}
         <dt>Created</dt><dd>{when(vm.createdAt)}</dd>
@@ -22,6 +24,20 @@ export function Overview({ vm, onChange }: { vm: Vm; onChange(): Promise<void> }
       </dl>
       {!vm.isMine && vm.state === 'running' && <p className="hint">Only the owner can open this VM's screen, because it may show their private data.</p>}
       <Notes vm={vm} onChange={onChange} />
+    </>
+  );
+}
+
+/** What only the running VM can tell. */
+function Live({ vm }: { vm: Vm }) {
+  const { data, error } = usePolling(() => api.live(vm.id), undefined, `${vm.id}:${vm.paused}`);
+  const waiting = error ? error.info.message : 'Loading…';
+  return (
+    <>
+      <dt>IP addresses</dt>
+      <dd>{data ? (data.addresses?.length ? data.addresses.join(', ') : 'Not reported by the VM') : waiting}</dd>
+      <dt>Running for</dt>
+      <dd>{data ? (data.uptimeSeconds === null ? 'Not known' : lasting(data.uptimeSeconds)) : waiting}</dd>
     </>
   );
 }

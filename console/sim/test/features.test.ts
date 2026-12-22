@@ -98,5 +98,36 @@ describe('simulator: rights and read calls', () => {
     expect((await get('/nodes/pve1/qemu/5000/status/current')).data).toMatchObject({ status: 'running', qmpstatus: 'paused' });
     expect((await get('/cluster/resources?type=vm')).data.find((v: any) => v.vmid === 5000).status).toBe('paused');
   });
+
+  it('graphs need VM.Audit and the agent VM.GuestAgent.Audit; neither works on VM 101', async () => {
+    await start();
+    sim.control.patch(5000, { pool: 'console', status: 'running' });
+    const vm = '/nodes/pve1/qemu/5000';
+    const agent = `${vm}/agent/network-get-interfaces`;
+    expect((await get(`${vm}/rrddata?timeframe=hour`)).data).toHaveLength(60);
+    expect((await get(`${vm}/rrddata?timeframe=decade`)).status).toBe(400);
+    expect((await get(agent)).data.result[1].name).toBe('eth0');
+    for (const path of ['rrddata?timeframe=hour', 'agent/network-get-interfaces', 'status/current']) {
+      expect((await get(`/nodes/pve3/qemu/101/${path}`)).status, path).toBe(403);
+    }
+    sim.control.patch(5000, { status: 'stopped' });
+    expect((await get(agent)).status).toBe(500);
+    sim.control.setAcl('/pool/console', ['VM.Audit']);
+    expect((await get(agent)).status).toBe(403);
+    sim.control.setAcl('/pool/console', []);
+    expect((await get(`${vm}/rrddata?timeframe=hour`)).status).toBe(403);
+  });
+
+  it('task lists filter by VM and time, and hide other accounts without Sys.Audit', async () => {
+    await start();
+    sim.tasks.start('pve1', 'qmstart', '5000', 'root@pam', { durationMs: 1 });
+    sim.tasks.start('pve1', 'qmstop', '5000', sim.tokenId, { durationMs: 1 });
+    const types = async (query: string) => (await get(`/nodes/pve1/tasks?${query}`)).data.map((t: any) => t.type);
+    expect(await types('vmid=5000')).toEqual(['qmstop']);
+    expect(await types('vmid=5001')).toEqual([]);
+    expect(await types(`vmid=5000&since=${Math.floor(Date.now() / 1000) + 60}`)).toEqual([]);
+    sim.control.setAcl('/nodes', ['Sys.Audit']);
+    expect(await types('vmid=5000')).toEqual(['qmstop', 'qmstart']);
+  });
 });
 

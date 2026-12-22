@@ -52,6 +52,8 @@ export const NEXT_STEP: Record<string, string> = {
   SIZE_MISMATCH: 'Choose "Change size" to set them again.',
   ACTION_UNKNOWN: 'Look at the VM, then try again if needed.',
   POWER_FAILED: 'Try again; if it repeats, tell an admin.',
+  KEY_NOT_FOUND: 'Reload the page to see your current keys.',
+  TOO_MANY_KEYS: "Delete one you don't use.",
   NOT_FOUND_IN_PROXMOX: 'It may have been removed directly in Proxmox. Ask an admin.',
 };
 

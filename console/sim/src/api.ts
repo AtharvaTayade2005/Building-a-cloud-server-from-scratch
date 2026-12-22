@@ -7,6 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { bridgePath, hasPriv, permissionsOf } from './acl.js';
 import type { Injections } from './control.js';
+import { agentInterfaces, isTimeframe, rrdData, usageOf } from './features.js';
 import { serveRfb } from './rfb.js';
 import { applyPending, BRIDGES, GIB, listedStatus, memoryBytes, POOL, setStatus, STORAGE, TEMPLATE_POOL, type SimState, type SimVm } from './state.js';
 import type { TaskPlan, TaskRunner } from './tasks.js';
@@ -395,10 +396,16 @@ export function createApi(deps: ApiDeps) {
       needNode(node);
       const type = params.get('typefilter');
       return [...tasks.tasks.values()]
-        .filter((t) => t.node === node && t.user === deps.tokenId && (!type || t.type === type))
+        .filter((t) => t.node === node && (!type || t.type === type))
+        // Without Sys.Audit a token sees only its own tasks.
+        .filter((t) => t.user === deps.tokenId || hasPriv(state, `/nodes/${node}`, 'Sys.Audit'))
+        .filter((t) => (!params.has('vmid') || t.id === params.get('vmid')) && t.starttime >= Number(params.get('since') ?? 0))
         .reverse()
         .slice(0, Number(params.get('limit') ?? 50))
-        .map((t) => ({ upid: t.upid, node: t.node, type: t.type, id: t.id, user: t.user, starttime: t.starttime }));
+        .map((t) => ({
+          upid: t.upid, node: t.node, type: t.type, id: t.id, user: t.user, starttime: t.starttime,
+          ...(t.running ? {} : { endtime: t.endtime, status: t.exitstatus }),
+        }));
     }
     if ((m = /^\/nodes\/([^/]+)\/tasks\/([^/]+)(\/status|\/log)?$/.exec(path))) {
       const node = m[1] as string;
@@ -443,7 +450,18 @@ export function createApi(deps: ApiDeps) {
       }
       if (method === 'GET' && sub === '/status/current') {
         const qmpstatus = vm.paused ? 'paused' : vm.status;
-        return { vmid, status: vm.status, qmpstatus, name: vm.config['name'], ...(vm.lock ? { lock: vm.lock } : {}) };
+        return { vmid, status: vm.status, qmpstatus, name: vm.config['name'], ...usageOf(vm), ...(vm.lock ? { lock: vm.lock } : {}) };
+      }
+      if (method === 'GET' && sub === '/rrddata') {
+        const timeframe = params.get('timeframe') ?? '';
+        if (!isTimeframe(timeframe)) throw badParam('timeframe', 'value is not one of hour, day, week, month, year');
+        return rrdData(vm, timeframe);
+      }
+      if (method === 'GET' && sub === '/agent/network-get-interfaces') {
+        requirePriv(`/vms/${vmid}`, 'VM.GuestAgent.Audit');
+        if (vm.status !== 'running') throw new ApiError(500, `VM ${vmid} is not running`);
+        if (vm.agent?.down) throw new ApiError(500, 'QEMU guest agent is not running');
+        return agentInterfaces(vm);
       }
       if (method === 'PUT' && sub === '/config') return setConfig(vm, params);
       if (method === 'PUT' && sub === '/resize') return resize(vm, params);

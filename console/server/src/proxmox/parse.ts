@@ -50,6 +50,13 @@ export function findDisks(c: VmConfig): Disk[] {
 /** Disks that hold data, as opposed to CD drives and the cloud-init drive. */
 export const dataDisks = (c: VmConfig) => findDisks(c).filter((d) => !d.isCdrom && !d.isCloudInit);
 
+/** The disks named in the boot order, for example "order=scsi0;net0". */
+export function bootDisks(c: VmConfig): string[] {
+  const order = /(?:^|,)order=([^,]*)/.exec(String(c['boot'] ?? ''))?.[1] ?? '';
+  const named = order.split(';').filter((n) => /^(scsi|virtio|sata|ide)\d+$/.test(n));
+  return named.length > 0 ? named : c['bootdisk'] ? [String(c['bootdisk'])] : [];
+}
+
 /** Memory in MB. Proxmox writes "2048" or "current=2048"; 512 is its default. */
 export function memoryMb(c: VmConfig): number {
   const m = /^(?:current=)?(\d+)(?:,|$)/.exec(String(c['memory'] ?? 512));

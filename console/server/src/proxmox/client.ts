@@ -2,10 +2,13 @@
 // the rules about what may be touched live in guard.ts.
 import http from 'node:http';
 import https from 'node:https';
+import { isIP } from 'node:net';
 import WebSocket from 'ws';
+import type { MetricPoint, MetricRange, VmTask } from '../api-types.js';
 import type { Config } from '../config.js';
 import { redact } from '../security/redact.js';
 import type { ManagedVm } from './guard.js';
+import { taskSucceeded } from './parse.js';
 import type { ClusterVm, VmConfig } from './types.js';
 
 export class PveError extends Error {
@@ -75,6 +78,26 @@ const nodeOfUpid = (upid: string) => {
   return node;
 };
 const RETRY_DELAYS = [500, 1000];
+
+const numberOrNull = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const MAX_ADDRESSES = 8;
+
+/** The guest controls what the agent says, so only real addresses that lead somewhere are kept. */
+function usableAddresses(answer: unknown): string[] {
+  const cards = (answer as { result?: unknown } | null)?.result;
+  const found = new Set<string>();
+  for (const card of Array.isArray(cards) ? cards : []) {
+    const list = (card as { 'ip-addresses'?: unknown } | null)?.['ip-addresses'];
+    for (const entry of Array.isArray(list) ? list : []) {
+      const ip = (entry as { 'ip-address'?: unknown } | null)?.['ip-address'];
+      if (typeof ip !== 'string' || ip.includes('%') || isIP(ip) === 0) continue;
+      // Loopback, link-local and "no address" say nothing about how to reach the VM.
+      if (/^(127\.|169\.254\.|0\.0\.0\.0$|::1?$|fe[89ab])/i.test(ip)) continue;
+      found.add(ip);
+    }
+  }
+  return [...found].slice(0, MAX_ADDRESSES);
+}
 
 export class ProxmoxClient {
   private readonly open = new Set<http.ClientRequest>();
@@ -358,6 +381,58 @@ export class ProxmoxClient {
 
   destroy(vm: ManagedVm): Promise<string> {
     return this.task('DELETE', this.path(vm), { purge: '1', 'destroy-unreferenced-disks': '0' });
+  }
+
+  // Reads that need a ManagedVm, so that a reused VM number cannot show someone else's data.
+
+  async usage(vm: ManagedVm): Promise<{ uptime: number | null; cpu: number | null; mem: number | null; maxmem: number | null }> {
+    const d = (await this.get(`${this.path(vm)}/status/current`)) as Record<string, unknown>;
+    return { uptime: numberOrNull(d['uptime']), cpu: numberOrNull(d['cpu']), mem: numberOrNull(d['mem']), maxmem: numberOrNull(d['maxmem']) };
+  }
+
+  /** null if the guest agent cannot be asked: not installed, not running, or not permitted. */
+  async agentAddresses(vm: ManagedVm): Promise<string[] | null> {
+    try {
+      return usableAddresses(await this.get(`${this.path(vm)}/agent/network-get-interfaces`));
+    } catch (err) {
+      if (err instanceof PveError || err instanceof PveUnreachable) return null;
+      throw err;
+    }
+  }
+
+  async metrics(vm: ManagedVm, timeframe: MetricRange): Promise<MetricPoint[]> {
+    const data = (await this.get(`${this.path(vm)}/rrddata`, { timeframe, cf: 'AVERAGE' })) as Record<string, unknown>[];
+    return data.map((p) => {
+      const [cpu, mem, maxmem] = [numberOrNull(p['cpu']), numberOrNull(p['mem']), numberOrNull(p['maxmem'])];
+      return {
+        at: (numberOrNull(p['time']) ?? 0) * 1000,
+        cpuPercent: cpu === null ? null : cpu * 100,
+        memoryPercent: mem === null || !maxmem ? null : (mem / maxmem) * 100,
+        diskRead: numberOrNull(p['diskread']),
+        diskWrite: numberOrNull(p['diskwrite']),
+        netIn: numberOrNull(p['netin']),
+        netOut: numberOrNull(p['netout']),
+      };
+    });
+  }
+
+  /** The node's tasks for this VM number since the given time. `detail` is Proxmox's own text. */
+  async tasksOf(vm: ManagedVm, node: string, sinceSeconds: number): Promise<VmTask[]> {
+    const data = (await this.get(`/nodes/${enc(node)}/tasks`, {
+      vmid: String(vm.vmid), since: String(sinceSeconds), source: 'all', limit: '50',
+    })) as { type: string; id?: string; starttime: number; endtime?: number; status?: string }[];
+    return data
+      .filter((t) => Number(t.id) === vm.vmid && t.starttime >= sinceSeconds)
+      .map((t) => {
+        const result = t.status === undefined ? 'running' : taskSucceeded(t.status) ? 'ok' : 'failed';
+        return {
+          type: t.type,
+          startedAt: t.starttime * 1000,
+          endedAt: t.endtime === undefined ? null : t.endtime * 1000,
+          result,
+          detail: result === 'failed' ? this.clean(t.status as string) : null,
+        };
+      });
   }
 
   async vncProxy(vm: ManagedVm): Promise<{ port: number; ticket: string; password: string }> {

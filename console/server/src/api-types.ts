@@ -53,7 +53,23 @@ export interface Options {
 export interface LaunchInput {
   name: string; templateId: number; size: SizeId;
   ciUser: string; password?: string; sshKeys?: string;
+  /** Saved keys of the person launching. Together with pasted ones at most 5. */
+  sshKeyIds?: number[];
 }
+export interface SshKey { id: number; name: string; fingerprint: string; createdAt: number }
+export interface VmDisk { id: string; sizeGb: number; boot: boolean }
+export interface VmLive {
+  uptimeSeconds: number | null; cpuPercent: number | null; memoryUsedBytes: number | null; memoryTotalBytes: number | null;
+  /** null while the guest agent does not answer. */
+  addresses: string[] | null; disks: VmDisk[];
+}
+/** Rates are bytes per second. null where Proxmox has no value. */
+export interface MetricPoint {
+  at: number; cpuPercent: number | null; memoryPercent: number | null;
+  diskRead: number | null; diskWrite: number | null; netIn: number | null; netOut: number | null;
+}
+export type MetricRange = 'hour' | 'day' | 'week' | 'month';
+export interface VmTask { type: string; startedAt: number; endedAt: number | null; result: 'running' | 'ok' | 'failed'; detail: string | null }
 export interface ConsoleTicket { ticket: string; expiresInSeconds: number }
 
 export interface AdminUser {

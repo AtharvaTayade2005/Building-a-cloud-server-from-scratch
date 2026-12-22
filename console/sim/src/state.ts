@@ -15,6 +15,10 @@ export interface SimVm {
   paused?: boolean;
   /** Settings changed while running that apply at the next start or restart. */
   pending?: Record<string, string | number>;
+  /** When it was last started, for the uptime. */
+  startedAt?: number;
+  /** What the guest agent answers. `addresses` replaces the normal ones and may hold anything. */
+  agent?: { down?: boolean; addresses?: string[] };
 }
 
 /** Rights given to the token on one path. `propagate`: they also apply below it. */
@@ -119,6 +123,7 @@ export function setStatus(vm: SimVm, status: SimVm['status'], lagMs: number): vo
     const stillOld = vm.listed && vm.listed.until > Date.now() ? vm.listed.status : vm.status;
     vm.listed = { status: stillOld, until: Date.now() + lagMs };
   }
+  if (status === 'running' && vm.status !== 'running') vm.startedAt = Date.now();
   vm.status = status;
   if (status === 'stopped') delete vm.paused;
 }

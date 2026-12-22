@@ -13,6 +13,8 @@ import { Tabs } from '../components/Tabs.tsx';
 import { usePolling } from '../usePolling.ts';
 import { ChangeSizeDialog, StartAtBootDialog } from './vm/Dialogs.tsx';
 import { History } from './vm/History.tsx';
+import { Monitoring } from './vm/Monitoring.tsx';
+import { Tasks } from './vm/Tasks.tsx';
 import { Overview } from './vm/Overview.tsx';
 import { NotFound } from './NotFound.tsx';
 
@@ -37,7 +39,7 @@ export function VmDetails() {
     );
   }
   if (!vm) return error ? <ErrorAlert error={error} /> : <Loading />;
-  if (tab !== undefined && tab !== 'activity') return <NotFound />;
+  if (tab !== undefined && tab !== 'monitoring' && tab !== 'activity') return <NotFound />;
 
   const busy = isActive(vm.job);
   const stuck = vm.state === 'cleanup_failed' || vm.state === 'delete_failed';
@@ -62,6 +64,8 @@ export function VmDetails() {
   const paused = vm.paused;
   const awake = vm.state === 'running' && !paused;
   const off = vm.state === 'stopped';
+  // Proxmox can only be asked about a VM that has finished being made.
+  const exists = awake || paused || off;
   const close = () => setDialog(null);
 
   return (
@@ -99,9 +103,15 @@ export function VmDetails() {
       {!busy && failure && <ErrorAlert error={failure} />}
       {vm.state === 'create_failed' && <p>Nothing was left behind in Proxmox, and this VM doesn't count towards your limits. <Link to="/launch">Launch another</Link>, then delete this entry.</p>}
 
-      <Tabs label="About this VM" tabs={[{ to: `/vms/${vm.id}`, label: 'Details' }, { to: `/vms/${vm.id}/activity`, label: 'Activity' }]} />
+      <Tabs label="About this VM" tabs={[
+        { to: `/vms/${vm.id}`, label: 'Details' },
+        { to: `/vms/${vm.id}/monitoring`, label: 'Monitoring' },
+        { to: `/vms/${vm.id}/activity`, label: 'Activity' },
+      ]} />
       {tab === undefined && <Overview key={vm.id} vm={vm} onChange={reload} />}
+      {tab === 'monitoring' && (exists ? <Monitoring vm={vm} /> : <p>There is nothing to show until the VM exists.</p>)}
       {tab === 'activity' && <History id={vm.id} busy={busy} />}
+      {tab === 'activity' && exists && <Tasks id={vm.id} busy={busy} />}
 
       {dialog === 'reboot' && (
         <ConfirmDialog title={`Reboot ${vm.name}?`} confirmLabel="Reboot" onClose={close} onConfirm={() => act(() => api.power(vm.id, 'reboot'))}>

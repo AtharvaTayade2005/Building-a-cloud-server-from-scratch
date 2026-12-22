@@ -1,6 +1,6 @@
 import type {
   AdminStatus, AdminTemplate, AdminUser, ApiErrorBody, Audit, ConsoleTicket, CreatedUser, ErrorInfo,
-  Items, LaunchInput, Limits, Me, Options, Role, SizeId, Vm,
+  Items, LaunchInput, Limits, Me, MetricPoint, MetricRange, Options, Role, SizeId, SshKey, Vm, VmLive, VmTask,
 } from '../../server/src/api-types.ts';
 
 export class ApiError extends Error {
@@ -78,6 +78,12 @@ export const api = {
   changeSize: (id: string, size: SizeId) => call<Vm>('POST', `${vmPath(id)}/size`, { size }),
   startAtBoot: (id: string, enabled: boolean) => call<Vm>('POST', `${vmPath(id)}/start-at-boot`, { enabled }),
   updateNotes: (id: string, change: { notes?: string; tags?: string[] }) => call<Vm>('PATCH', vmPath(id), change),
+  live: (id: string) => call<VmLive>('GET', `${vmPath(id)}/live`),
+  metrics: (id: string, range: MetricRange) => call<Items<MetricPoint>>('GET', `${vmPath(id)}/metrics${query({ range })}`),
+  tasks: (id: string) => call<Items<VmTask>>('GET', `${vmPath(id)}/tasks`),
+  keys: () => call<Items<SshKey>>('GET', '/api/ssh-keys'),
+  addKey: (name: string, publicKey: string) => call<SshKey>('POST', '/api/ssh-keys', { name, publicKey }),
+  removeKey: (id: number) => call<{ ok: boolean }>('DELETE', `/api/ssh-keys/${id}`),
   consoleTicket: (id: string) => call<ConsoleTicket>('POST', `${vmPath(id)}/console-ticket`),
 
   adminStatus: () => call<AdminStatus>('GET', '/api/admin/status'),

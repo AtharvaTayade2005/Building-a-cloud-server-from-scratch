@@ -7,6 +7,7 @@ export interface SimTask {
   id: string;
   user: string;
   starttime: number;
+  endtime?: number;
   running: boolean;
   exitstatus?: string;
   log: string[];
@@ -63,6 +64,7 @@ export class TaskRunner {
     then?.();
     task.running = false;
     task.exitstatus = exitstatus;
+    task.endtime = Math.floor(Date.now() / 1000);
     task.log.push(exitstatus === 'OK' ? 'TASK OK' : `TASK ERROR: ${exitstatus}`);
     this.timers.delete(task.upid);
     this.aborts.delete(task.upid);

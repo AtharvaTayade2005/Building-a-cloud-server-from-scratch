@@ -17,6 +17,8 @@ export const ACTION_LABEL: Record<string, string> = {
   'vm.change_size': 'Change VM size',
   'vm.start_at_boot': 'Change start at boot',
   'vm.notes': 'Edit notes and tags',
+  'key.create': 'Save SSH key',
+  'key.delete': 'Remove SSH key',
   'user.create': 'Add user',
   'user.disable': 'Disable user',
   'user.enable': 'Enable user',

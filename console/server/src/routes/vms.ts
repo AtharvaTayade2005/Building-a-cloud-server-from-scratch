@@ -12,17 +12,16 @@ import type { UserRow } from '../db/users.js';
 import { getVm, listVisibleVms, type VmRow } from '../db/vms.js';
 import { AppError } from '../errors.js';
 import { RateLimiter } from '../security/rate-limit.js';
+import { isSshPublicKey } from '../security/ssh-keys.js';
 import { loadVmFor, type Need } from '../services/access.js';
 import { SIZES } from '../sizes.js';
 import { empty, pageQuery, parse, route, type RouteDeps } from './route.js';
-
-const SSH_KEY = /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-[a-z0-9-]+) [A-Za-z0-9+/]+={0,2}( [^\p{C}]*)?$/u;
 
 const sshKeys = z
   .string()
   .max(8192)
   .transform((text) => text.split('\n').map((l) => l.trim()).filter(Boolean))
-  .refine((lines) => lines.length >= 1 && lines.length <= 5 && lines.every((l) => SSH_KEY.test(l) && (l.split(' ')[1] as string).length % 4 === 0))
+  .refine((lines) => lines.length >= 1 && lines.length <= 5 && lines.every(isSshPublicKey))
   .transform((lines) => lines.join('\n'));
 
 const launchBody = z
@@ -33,8 +32,9 @@ const launchBody = z
     ciUser: z.string().regex(/^[a-z_][a-z0-9_-]{0,31}$/).refine((u) => u !== 'root'),
     password: z.string().regex(/^[^\p{C}]{8,128}$/u).optional(),
     sshKeys: sshKeys.optional(),
+    sshKeyIds: z.array(z.number().int().positive()).max(5).optional(),
   })
-  .refine((v) => v.password !== undefined || v.sshKeys !== undefined, { path: ['password'] });
+  .refine((v) => v.password !== undefined || v.sshKeys !== undefined || (v.sshKeyIds?.length ?? 0) > 0, { path: ['password'] });
 
 const listQuery = z.strictObject({ scope: z.enum(['mine', 'all']).default('mine') });
 const stopBody = z.strictObject({ mode: z.enum(['shutdown', 'force']) });

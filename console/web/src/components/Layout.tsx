@@ -29,6 +29,7 @@ export function Layout() {
         <nav aria-label="Main">
           <NavLink to="/" end>Dashboard</NavLink>
           <NavLink to="/vms">VMs</NavLink>
+          <NavLink to="/keys">SSH keys</NavLink>
           {me.role === 'admin' && (
             <span className="nav-admin">
               <NavLink to="/admin/users">Users</NavLink>

@@ -19,7 +19,7 @@ export interface OptionalPrivilege {
 /** Later features switch their line on here. */
 export const OPTIONAL_PRIVILEGES: readonly OptionalPrivilege[] = [
   { priv: 'VM.Snapshot', feature: 'Snapshots', inUse: false },
-  { priv: 'VM.GuestAgent.Audit', feature: "Showing a VM's IP address", inUse: false },
+  { priv: 'VM.GuestAgent.Audit', feature: "Showing a VM's IP address", inUse: true },
   { priv: 'VM.Backup', feature: 'Backups', inUse: false, needsBackupStorage: true },
 ];
 

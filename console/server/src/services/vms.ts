@@ -5,6 +5,8 @@ import type { Job, LaunchInput, Vm } from '../api-types.js';
 import type { Context } from '../context.js';
 import { addAudit } from '../db/audit.js';
 import { activeJob, finishJob, getJob, getSetting, insertJob, latestJob, queuePosition, setSetting, type JobRow } from '../db/jobs.js';
+import type { Database } from '../db/open.js';
+import { findKey } from '../db/ssh-keys.js';
 import { getTemplate } from '../db/templates.js';
 import { getUser, type UserRow } from '../db/users.js';
 import { getVm, insertVm, setVmState, vmidInUse, type VmRow } from '../db/vms.js';
@@ -33,6 +35,20 @@ export function pickVmid(ctx: Pick<Context, 'db' | 'config'>): number {
 
 const errorInfo = (code: string | null, detail: string | null) =>
   code === null ? null : { code, message: messageFor(code), ...(detail ? { detail } : {}) };
+
+const MAX_LOGIN_KEYS = 5;
+
+/** The pasted keys and the chosen saved ones, one per line. */
+function loginKeys(db: Database, userId: number, input: LaunchInput): string | undefined {
+  const saved = (input.sshKeyIds ?? []).map((id) => {
+    const key = findKey(db, userId, id);
+    if (!key) throw new AppError(404, 'KEY_NOT_FOUND');
+    return key.public_key;
+  });
+  const lines = [...new Set([...(input.sshKeys?.split('\n') ?? []), ...saved])];
+  if (lines.length > MAX_LOGIN_KEYS) throw new AppError(400, 'INVALID_INPUT', undefined, `A VM can get at most ${MAX_LOGIN_KEYS} SSH keys.`);
+  return lines.length > 0 ? lines.join('\n') : undefined;
+}
 
 export class VmService {
   private readonly launches: RateLimiter;
@@ -109,6 +125,7 @@ export class VmService {
         .prepare("SELECT 1 FROM vms WHERE owner_id = ? AND name = ? AND state NOT IN ('deleted','create_failed')")
         .get(fresh.id, input.name);
       if (taken) throw new AppError(409, 'NAME_TAKEN');
+      const sshKeys = loginKeys(db, fresh.id, input);
       requireQuota(db, fresh, { vms: 1, cores: size.cores, memoryMb: size.memoryMb, diskGb: size.diskGb });
       const id = insertVm(db, {
         public_id: publicId, owner_id: fresh.id, vmid: pickVmid(this.ctx), name: input.name, template_id: template.id,
@@ -116,7 +133,7 @@ export class VmService {
       });
       insertJob(db, {
         vmId: id, requestedBy: fresh.id, kind: 'create', step: 'queued', secret, now: now(),
-        options: { ciUser: input.ciUser, sshKeys: input.sshKeys },
+        options: { ciUser: input.ciUser, sshKeys },
       });
       const vm = getVm(db, id) as VmRow;
       this.audit(fresh, 'vm.create', vm, address, 'requested');
