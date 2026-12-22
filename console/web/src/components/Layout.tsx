@@ -32,6 +32,7 @@ export function Layout() {
           <NavLink to="/keys">SSH keys</NavLink>
           {me.role === 'admin' && (
             <span className="nav-admin">
+              <NavLink to="/admin/cluster">Cluster</NavLink>
               <NavLink to="/admin/users">Users</NavLink>
               <NavLink to="/admin/templates">Templates</NavLink>
               <NavLink to="/admin/activity">Activity log</NavLink>

@@ -82,6 +82,15 @@ export interface FirewallRule { protocol: 'tcp' | 'udp' | 'icmp'; ports: string 
 export interface Firewall { enabled: boolean; rules: FirewallRule[]; clusterFirewall: boolean | null }
 /** `missing`: the console made it, but Proxmox no longer lists it. */
 export interface Backup extends Snapshot { sizeBytes: number | null; missing: boolean }
+/** What an administrator sees of the cluster. A part the token may not read is null and named in `notPermitted`. */
+export interface ClusterInfo {
+  nodes: { name: string; online: boolean; cpuPercent: number | null; cores: number | null; memoryUsed: number | null; memoryTotal: number | null; uptimeSeconds: number | null }[];
+  /** `node` is null for storage shared by all nodes. */
+  storages: { name: string; node: string | null; used: number; total: number }[];
+  ceph: { health: string; messages: string[]; osdsUp: number; osdsTotal: number } | null;
+  clusterFirewall: boolean | null;
+  notPermitted: ('nodes' | 'ceph' | 'firewall')[];
+}
 export interface ConsoleTicket { ticket: string; expiresInSeconds: number }
 
 export interface AdminUser {

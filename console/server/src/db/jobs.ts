@@ -24,6 +24,8 @@ export interface JobOptions {
   itemId?: string;
   /** restore: the disks the VM had before, to tell afterwards whether it is still whole. */
   disks?: string[];
+  /** backup_create: the rights were there, so a request may have been sent since. */
+  checked?: boolean;
   /** How often runTask has sent the request. */
   sends?: number;
 }

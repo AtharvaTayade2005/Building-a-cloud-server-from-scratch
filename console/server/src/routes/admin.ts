@@ -4,6 +4,7 @@ import type { AdminStatus } from '../api-types.js';
 import { queryAudit } from '../db/audit.js';
 import type { VmRow } from '../db/vms.js';
 import { AppError } from '../errors.js';
+import { clusterInfo } from '../services/cluster.js';
 import type { Actor } from '../services/users.js';
 import { empty, pageQuery, parse, route, type Authed, type RouteDeps } from './route.js';
 
@@ -35,6 +36,8 @@ export function adminRoutes(deps: RouteDeps): void {
   const userId = (req: FastifyRequest) => numberParam(req, 'id', 'USER_NOT_FOUND');
   const vmid = (req: FastifyRequest) => numberParam(req, 'vmid', 'TEMPLATE_NOT_FOUND');
   const admin = (method: 'GET' | 'POST' | 'PATCH', url: string) => ({ method, url, access: 'admin' as const });
+
+  route(deps, admin('GET', '/api/admin/cluster'), () => clusterInfo(ctx));
 
   route(deps, admin('GET', '/api/admin/users'), () => ({ items: users.list() }));
 

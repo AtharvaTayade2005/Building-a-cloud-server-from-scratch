@@ -58,6 +58,7 @@ export interface SimBackup {
 
 export interface SimState {
   backups: SimBackup[];
+  ceph: { health: string; checks: string[]; osdsUp: number; osdsTotal: number };
   /** The switch in Datacenter > Firewall. Off, as on a new cluster. */
   clusterFirewall: boolean;
   version: string;
@@ -137,6 +138,7 @@ export function initialState(audit = false, backups = false): SimState {
   return {
     version: '9.3.1',
     clusterFirewall: false,
+    ceph: { health: 'HEALTH_OK', checks: [], osdsUp: 3, osdsTotal: 3 },
     nodes: new Map(['pve1', 'pve3', 'pve4'].map((n) => [n, { online: true }])),
     vms: new Map(vms.map((v) => [v.vmid, v])),
     acl: initialAcl(audit, backups),

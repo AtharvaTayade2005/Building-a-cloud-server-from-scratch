@@ -1,6 +1,6 @@
 import type {
   AdminStatus, AdminTemplate, AdminUser, ApiErrorBody, Audit, ConsoleTicket, CreatedUser, ErrorInfo,
-  Backup, Firewall, FirewallRule, Items, LaunchInput, Limits, Me, MetricPoint, MetricRange, Options, Role, SizeId, Snapshot, SshKey, Vm, VmLive, VmTask,
+  Backup, ClusterInfo, Firewall, FirewallRule, Items, LaunchInput, Limits, Me, MetricPoint, MetricRange, Options, Role, SizeId, Snapshot, SshKey, Vm, VmLive, VmTask,
 } from '../../server/src/api-types.ts';
 
 export class ApiError extends Error {
@@ -94,6 +94,7 @@ export const api = {
   deleteBackup: (id: string, item: string) => call<Vm>('DELETE', `${vmPath(id)}/backups/${encodeURIComponent(item)}`, {}),
   restore: (id: string, item: string, confirmName: string) =>
     call<Vm>('POST', `${vmPath(id)}/backups/${encodeURIComponent(item)}/restore`, { confirmName }),
+  cluster: () => call<ClusterInfo>('GET', '/api/admin/cluster'),
   firewall: (id: string) => call<Firewall>('GET', `${vmPath(id)}/firewall`),
   setFirewall: (id: string, enabled: boolean, rules: FirewallRule[]) => call<Vm>('POST', `${vmPath(id)}/firewall`, { enabled, rules }),
   keys: () => call<Items<SshKey>>('GET', '/api/ssh-keys'),

@@ -46,6 +46,24 @@ export interface BackupEntry {
   size: number;
 }
 
+/** The figures are only there if the token has Sys.Audit on the node. */
+export interface NodeStats {
+  node: string;
+  online: boolean;
+  cpu?: number;
+  maxcpu?: number;
+  mem?: number;
+  maxmem?: number;
+  uptime?: number;
+}
+
+export interface CephStatus {
+  health: string;
+  messages: string[];
+  osdsUp: number;
+  osdsTotal: number;
+}
+
 export interface StorageInfo {
   storage: string;
   node?: string;
@@ -285,6 +303,29 @@ export class ProxmoxClient {
   async listNodes(): Promise<{ node: string; online: boolean }[]> {
     const data = (await this.get('/nodes')) as { node: string; status: string }[];
     return data.map((n) => ({ node: n.node, online: n.status === 'online' }));
+  }
+
+  async listNodeStats(): Promise<NodeStats[]> {
+    const data = (await this.get('/nodes')) as (Omit<NodeStats, 'online'> & { status: string })[];
+    return data.map(({ node, status, cpu, maxcpu, mem, maxmem, uptime }) => ({ node, online: status === 'online', cpu, maxcpu, mem, maxmem, uptime }));
+  }
+
+  /** Only chosen fields: the whole answer holds the addresses of the cluster. */
+  async cephStatus(): Promise<CephStatus> {
+    interface OsdMap { num_osds?: number; num_up_osds?: number }
+    const data = (await this.get('/cluster/ceph/status')) as {
+      health?: { status?: string; checks?: Record<string, { summary?: { message?: string } }> };
+      osdmap?: OsdMap & { osdmap?: OsdMap };
+    };
+    // Older Ceph nests the map once more.
+    const osds = data.osdmap?.osdmap ?? data.osdmap ?? {};
+    const hide = (text: string) => text.replace(/\b\d{1,3}(\.\d{1,3}){3}(:\d+)?(\/\d+)?|\[?\b([0-9a-f]{0,4}:){3,}[0-9a-f]{0,4}\]?/gi, '[address]');
+    return {
+      health: data.health?.status ?? 'unknown',
+      messages: Object.values(data.health?.checks ?? {}).flatMap((c) => (c.summary?.message ? [hide(c.summary.message)] : [])),
+      osdsUp: osds.num_up_osds ?? 0,
+      osdsTotal: osds.num_osds ?? 0,
+    };
   }
 
   async isVmidFree(vmid: number): Promise<boolean> {

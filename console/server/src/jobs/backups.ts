@@ -101,6 +101,10 @@ export async function removeBackupsOf(ctx: JobCtx, job: JobRow): Promise<void> {
 }
 
 async function makeBackup(ctx: JobCtx, job: JobRow, row: BackupRow): Promise<BackupEntry> {
+  if (!options(job).checked) {
+    await requireBackupRights(ctx, job, row.storage);
+    save(ctx, job, { options: JSON.stringify({ ...options(job), checked: true }) });
+  }
   await runTask(ctx, job, {
     failure: 'BACKUP_FAILED',
     minutes: slowMinutes(ctx),
@@ -135,7 +139,8 @@ export async function advanceBackup(ctx: JobCtx, job: JobRow): Promise<void> {
     if (err instanceof Stopped || err instanceof Superseded || ctx.signal.aborted) throw err;
     const error = describeError(ctx, err, 'BACKUP_FAILED');
     // A backup that was certainly not made frees its place. In any doubt the row stays and counts.
-    const gone = making && row !== undefined && (await isStored(ctx, job, row)) === false;
+    // Without the rights checked nothing has been sent yet.
+    const gone = making && row !== undefined && (!options(job).checked || (await isStored(ctx, job, row)) === false);
     const id = row?.id;
     finish(ctx, job, {
       ...(await realStatus(ctx, job, 'stopped')), vmError: error, jobError: error,

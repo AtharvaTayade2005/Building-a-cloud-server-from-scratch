@@ -404,7 +404,23 @@ export function createApi(deps: ApiDeps) {
       return listBridges();
     }
     if (method === 'GET' && path === '/nodes') {
-      return [...state.nodes].map(([node, n]) => ({ node, status: n.online ? 'online' : 'offline' }));
+      return [...state.nodes].map(([node, n]) => ({
+        node,
+        status: n.online ? 'online' : 'offline',
+        // Without Sys.Audit, Proxmox gives names and nothing else.
+        ...(n.online && hasPriv(state, `/nodes/${node}`, 'Sys.Audit')
+          ? { cpu: 0.07, maxcpu: 32, mem: 41 * GIB, maxmem: 128 * GIB, uptime: 93_000 }
+          : {}),
+      }));
+    }
+    if (method === 'GET' && path === '/cluster/ceph/status') {
+      if (!['Sys.Audit', 'Datastore.Audit'].some((priv) => hasPriv(state, '/', priv))) requirePriv('/', 'Sys.Audit');
+      const { health, checks, osdsUp, osdsTotal } = state.ceph;
+      return {
+        health: { status: health, checks: Object.fromEntries(checks.map((message, i) => [`CHECK_${i}`, { summary: { message } }])) },
+        osdmap: { num_osds: osdsTotal, num_up_osds: osdsUp },
+        monmap: { mons: [{ name: 'pve1', addr: '192.0.2.11:6789/0' }] },
+      };
     }
     if (method === 'GET' && path === '/cluster/firewall/options') {
       requirePriv('/', 'Sys.Audit');

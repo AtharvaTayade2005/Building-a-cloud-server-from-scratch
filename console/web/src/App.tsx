@@ -5,6 +5,7 @@ import { ErrorAlert } from './components/Alert.tsx';
 import { Layout } from './components/Layout.tsx';
 import { Loading } from './components/Loading.tsx';
 import { Activity } from './pages/Activity.tsx';
+import { Cluster } from './pages/Cluster.tsx';
 import { ChangePassword } from './pages/ChangePassword.tsx';
 import { Dashboard } from './pages/Dashboard.tsx';
 import { Launch } from './pages/Launch.tsx';
@@ -39,6 +40,7 @@ export function App() {
         <Route path="/launch" element={<Launch />} />
         <Route path="/keys" element={<SshKeys />} />
         <Route path="/password" element={<ChangePassword />} />
+        <Route path="/admin/cluster" element={adminOnly(<Cluster />)} />
         <Route path="/admin/users" element={adminOnly(<Users />)} />
         <Route path="/admin/templates" element={adminOnly(<Templates />)} />
         <Route path="/admin/activity" element={adminOnly(<Activity />)} />

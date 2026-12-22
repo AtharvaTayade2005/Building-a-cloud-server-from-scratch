@@ -136,6 +136,10 @@ export async function runPreflight(
     const findings = checkPermissions(permissions, config, poolOf, optional);
     for (const f of findings) report(f);
     if (findings.length === 0) add('PASS', 'Permissions', 'The token has the rights the console needs, and no others.');
+    // Optional, so neither answer is a warning.
+    add('PASS', 'Cluster page', 'Sys.Audit' in (permissions['/'] ?? {})
+      ? 'The token has Sys.Audit, so the Cluster page can show the nodes and Ceph.'
+      : `Without Sys.Audit (optional) the Cluster page shows less. ${INSTALL}, "Cluster page".`);
   });
 
   await step('Storage', async () => {

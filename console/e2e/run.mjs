@@ -92,6 +92,19 @@ try {
   await admin.getByRole('dialog').getByRole('button', { name: 'Approve' }).click();
   await admin.getByText('Approved', { exact: true }).waitFor();
   await shot(admin, '02-admin-templates');
+  await admin.getByRole('link', { name: 'Cluster', exact: true }).click();
+  await admin.getByRole('cell', { name: 'pve1', exact: true }).waitFor();
+  await admin.getByText('Healthy', { exact: true }).waitFor();
+  await shot(admin, '38-admin-cluster');
+  await admin.emulateMedia({ colorScheme: 'dark' });
+  await shot(admin, '39-admin-cluster-dark');
+  await admin.emulateMedia({ colorScheme: 'light' });
+  const desktop = admin.viewportSize();
+  await admin.setViewportSize({ width: 360, height: 760 });
+  const width = await admin.evaluate(() => document.documentElement.scrollWidth);
+  assert(width <= 360, `the cluster page is ${width}px wide and scrolls sideways`);
+  await shot(admin, '40-admin-cluster-phone');
+  await admin.setViewportSize(desktop);
 
   await admin.getByRole('link', { name: 'Users' }).click();
   const aliceTemp = await addUser(admin, 'asha');
