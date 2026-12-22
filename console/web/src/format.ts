@@ -1,3 +1,7 @@
+import type { SizeId } from '../../server/src/api-types.ts';
+
+export const SIZE_NAME: Record<SizeId, string> = { small: 'Small', medium: 'Medium', large: 'Large' };
+
 export const gb = (mb: number): string => `${mb / 1024} GB`;
 
 /** A VM's size, written the same way on every page. */

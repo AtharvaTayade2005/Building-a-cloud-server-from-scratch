@@ -237,9 +237,9 @@ export class ProxmoxClient {
    * One VM's status and lock, asked from its node: always current. The status in listVms() can be about
    * 10 seconds old, so nothing may be decided from it.
    */
-  async getStatus(node: string, vmid: number): Promise<{ status: string; lock?: string }> {
-    const data = (await this.get(`/nodes/${enc(node)}/qemu/${vmid}/status/current`)) as { status: string; lock?: string };
-    return { status: data.status, lock: data.lock };
+  async getStatus(node: string, vmid: number): Promise<{ status: string; qmpstatus?: string; lock?: string }> {
+    const data = (await this.get(`/nodes/${enc(node)}/qemu/${vmid}/status/current`)) as { status: string; qmpstatus?: string; lock?: string };
+    return { status: data.status, qmpstatus: data.qmpstatus, lock: data.lock };
   }
 
   async listNodes(): Promise<{ node: string; online: boolean }[]> {
@@ -336,6 +336,24 @@ export class ProxmoxClient {
 
   stop(vm: ManagedVm): Promise<string> {
     return this.task('POST', `${this.path(vm)}/status/stop`);
+  }
+
+  /** Asks the guest to restart. */
+  reboot(vm: ManagedVm, timeoutS: number): Promise<string> {
+    return this.task('POST', `${this.path(vm)}/status/reboot`, { timeout: String(timeoutS) });
+  }
+
+  reset(vm: ManagedVm): Promise<string> {
+    return this.task('POST', `${this.path(vm)}/status/reset`);
+  }
+
+  /** Pauses in memory. Suspending to disk is never asked for. */
+  suspend(vm: ManagedVm): Promise<string> {
+    return this.task('POST', `${this.path(vm)}/status/suspend`);
+  }
+
+  resume(vm: ManagedVm): Promise<string> {
+    return this.task('POST', `${this.path(vm)}/status/resume`);
   }
 
   destroy(vm: ManagedVm): Promise<string> {

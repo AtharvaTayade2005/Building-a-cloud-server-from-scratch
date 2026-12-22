@@ -52,6 +52,7 @@ export const ERROR_MESSAGES = {
   NOT_FOUND_IN_PROXMOX: 'The VM was not found on the cluster. An administrator has to check.',
   SIZE_MISMATCH: "The VM's processors or memory differ from what the console allows.",
   ACTION_UNKNOWN: 'The console cannot tell whether this happened.',
+  POWER_FAILED: 'The VM did not do what was asked of it.',
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_MESSAGES;
@@ -69,6 +70,11 @@ export const STEP_LABELS = {
   cleanup: 'Removing the unfinished VM',
   stop: 'Stopping the VM',
   delete: 'Deleting the VM',
+  reboot: 'Restarting the VM',
+  reset: 'Resetting the VM',
+  pause: 'Pausing the VM',
+  resume: 'Resuming the VM',
+  apply_config: 'Saving the settings',
 } as const;
 
 export type JobStep = keyof typeof STEP_LABELS;

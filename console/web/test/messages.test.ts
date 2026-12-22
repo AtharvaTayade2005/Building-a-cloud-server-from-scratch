@@ -10,8 +10,11 @@ test('the page has advice for every error the server can send, and none for erro
 
 test('every creation step belongs to a stage people can see', () => {
   const shown = CREATE_STAGES.flatMap((s) => s.steps as readonly string[]);
-  const notStages = ['cleanup', 'stop', 'delete']; // shown as a single line instead
-  expect([...shown, ...notStages].sort()).toEqual(Object.keys(STEP_LABELS).sort());
+  const notStages = Object.keys(STEP_LABELS).filter((s) => !shown.includes(s)); // shown as a single line instead
+  // Every step a creation can be in, apart from removing what a failed one left.
+  const creation = ['queued', 'prepare', 'clone', 'reconcile', 'clone_wait', 'configure', 'resize', 'verify', 'start'];
+  expect([...shown].sort()).toEqual(creation.sort());
+  expect(notStages).toContain('cleanup');
 });
 
 test('the activity log shows a VM by name, not by its random ID', () => {

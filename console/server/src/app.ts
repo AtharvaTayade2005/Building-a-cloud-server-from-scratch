@@ -22,6 +22,7 @@ import { adminRoutes } from './routes/admin.js';
 import { authRoutes } from './routes/auth.js';
 import { miscRoutes } from './routes/misc.js';
 import type { RouteDeps } from './routes/route.js';
+import { vmFeatureRoutes } from './routes/vm-features.js';
 import { vmRoutes } from './routes/vms.js';
 import { isJson, originAllowed, securityHeaders } from './security/http-guards.js';
 import { hashPassword, setScryptCost } from './security/passwords.js';
@@ -30,6 +31,7 @@ import { AuthService } from './services/auth.js';
 import { Monitor } from './services/monitor.js';
 import { TemplateService } from './services/templates.js';
 import { UserService } from './services/users.js';
+import { VmActions } from './services/vm-actions.js';
 import { VmService } from './services/vms.js';
 
 export interface BuildOptions {
@@ -148,10 +150,11 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
 
   const secure = config.publicUrl.protocol === 'https:';
   const cookie = { name: secure ? '__Host-console_session' : 'console_session', secure };
-  const deps: RouteDeps = { app: fastify, ctx, auth, users: new UserService(ctx), templates, vms: new VmService(ctx), monitor, cookie };
+  const deps: RouteDeps = { app: fastify, ctx, auth, users: new UserService(ctx), templates, vms: new VmService(ctx), actions: new VmActions(ctx), monitor, cookie };
   miscRoutes(deps);
   authRoutes(deps);
   vmRoutes(deps);
+  vmFeatureRoutes(deps);
   adminRoutes(deps);
 
   const stats = { maxBuffered: 0 };

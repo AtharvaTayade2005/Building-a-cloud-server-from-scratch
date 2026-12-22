@@ -74,6 +74,10 @@ export class VmService {
       state: row.state,
       error: errorInfo(row.error_code, row.error_detail),
       createdAt: row.created_at,
+      paused: row.paused === 1,
+      startAtBoot: row.start_at_boot === 1,
+      notes: row.notes,
+      tags: JSON.parse(row.tags) as string[],
       job: job ? this.jobDto(job) : null,
       ...(viewer.role === 'admin' ? { proxmoxId: row.vmid } : {}),
     };
@@ -134,7 +138,9 @@ export class VmService {
         const fresh = getVm(db, vm.id) as VmRow;
         this.requireIdle(fresh);
         if (fresh.state !== (kind === 'start' ? 'stopped' : 'running')) throw new AppError(409, 'WRONG_STATE');
-        setVmState(db, fresh.id, fresh.state, now());
+        // A frozen guest cannot switch itself off.
+        if (fresh.paused && stopMode === 'shutdown') throw new AppError(409, 'WRONG_STATE');
+        setVmState(db, fresh.id, fresh.state, now(), null, fresh.paused === 1);
         const id = insertJob(db, { vmId: fresh.id, requestedBy: user.id, kind, step: kind, now: now(), options: { stopMode } });
         this.audit(user, `vm.${kind}`, fresh, address, stopMode === 'force' ? 'force' : undefined);
         return id;

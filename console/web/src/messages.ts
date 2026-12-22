@@ -42,7 +42,7 @@ export const NEXT_STEP: Record<string, string> = {
   CLONE_FAILED: 'Launch it again. If copying keeps failing, the storage may be overloaded: tell an admin.',
   CLONE_TIMEOUT: 'The storage is very slow right now. Try again later.',
   CLONE_UNKNOWN: 'An admin needs to look in Proxmox, because the console could not tell what was left behind.',
-  CONFIGURE_FAILED: 'Launch it again. If it repeats, tell an admin.',
+  CONFIGURE_FAILED: 'Try again, or launch it again if it was being created. If it repeats, tell an admin.',
   RESIZE_FAILED: 'Launch it again. If it repeats, tell an admin.',
   CLEANUP_FAILED: 'An admin needs to look at what is left in Proxmox.',
   DELETE_FAILED: 'An admin needs to retry the deletion.',
@@ -51,6 +51,7 @@ export const NEXT_STEP: Record<string, string> = {
   MISSING_PERMISSION: 'An admin should run the preflight check.',
   SIZE_MISMATCH: 'Choose "Change size" to set them again.',
   ACTION_UNKNOWN: 'Look at the VM, then try again if needed.',
+  POWER_FAILED: 'Try again; if it repeats, tell an admin.',
   NOT_FOUND_IN_PROXMOX: 'It may have been removed directly in Proxmox. Ask an admin.',
 };
 
@@ -82,4 +83,6 @@ export const CREATE_STAGES = [
 
 export const JOB_LABEL: Record<JobKind, string> = {
   create: 'Creating', start: 'Starting', stop: 'Stopping', delete: 'Deleting',
+  reboot: 'Rebooting', reset: 'Resetting', pause: 'Pausing', resume: 'Resuming',
+  change_size: 'Changing size', start_at_boot: 'Changing start at boot',
 };

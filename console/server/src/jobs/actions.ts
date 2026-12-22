@@ -1,0 +1,38 @@
+// Restart, reset, pause and resume.
+import type { JobRow } from '../db/jobs.js';
+import { finish } from './outcome.js';
+import { realStatus, requireSafeConfig } from './power.js';
+import { runTask, type TaskSpec } from './run-task.js';
+import { describeError, MINUTE, Stopped, Superseded, type JobCtx } from './wait-task.js';
+
+type PowerKind = 'reboot' | 'reset' | 'pause' | 'resume';
+
+function specFor(ctx: JobCtx, kind: PowerKind): TaskSpec {
+  const base = { failure: 'POWER_FAILED' as const, minutes: 5 };
+  switch (kind) {
+    case 'reboot':
+      return { ...base, repeatable: false, send: (vm) => ctx.client.reboot(vm, ctx.config.timing.shutdownSeconds) };
+    case 'reset':
+      return { ...base, repeatable: false, send: (vm) => ctx.client.reset(vm) };
+    case 'pause':
+      return { ...base, repeatable: true, done: async (vm) => vm.paused, send: (vm) => ctx.client.suspend(vm) };
+    case 'resume':
+      return { ...base, repeatable: true, done: async (vm) => !vm.paused, send: (vm) => ctx.client.resume(vm) };
+  }
+}
+
+export async function advancePowerAction(ctx: JobCtx, job: JobRow): Promise<void> {
+  const kind = job.kind as PowerKind;
+  try {
+    // A restart starts the VM again, so the settings it will start with are checked first.
+    if (kind === 'reboot' && job.upid === null && job.submitted_at === null) await requireSafeConfig(ctx, job, ctx.now() + 5 * MINUTE);
+    await runTask(ctx, job, specFor(ctx, kind));
+  } catch (err) {
+    if (err instanceof Stopped || err instanceof Superseded || ctx.signal.aborted) throw err;
+    const error = describeError(ctx, err, 'POWER_FAILED');
+    if (kind === 'reboot' && error.code === 'POWER_FAILED' && /timeout|in time/i.test(error.detail ?? '')) error.code = 'SHUTDOWN_TIMEOUT';
+    finish(ctx, job, { ...(await realStatus(ctx, job, 'running')), vmError: error, jobError: error });
+    return;
+  }
+  finish(ctx, job, await realStatus(ctx, job, 'running'));
+}

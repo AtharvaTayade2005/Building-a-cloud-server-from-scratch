@@ -4,7 +4,7 @@ import { getVm, type VmRow } from '../db/vms.js';
 import type { ErrorCode } from '../errors.js';
 import { PveUnreachable } from '../proxmox/client.js';
 import { finish } from './outcome.js';
-import { guard, realState } from './power.js';
+import { guard, realStatus } from './power.js';
 import { describeError, JobFailure, MINUTE, retry, save, sleep, Stopped, Superseded, waitTask, type JobCtx } from './wait-task.js';
 
 /**
@@ -49,8 +49,8 @@ export async function advanceDelete(ctx: JobCtx, job: JobRow): Promise<void> {
     const before = (JSON.parse(job.options) as JobOptions).previousState ?? 'delete_failed';
     const usable = before === 'running' || before === 'stopped';
     const locked = error.code === 'VM_LOCKED';
-    const state = locked && usable ? await realState(ctx, job, 'stopped') : locked ? before : 'delete_failed';
-    finish(ctx, job, { state, vmError: error, jobError: error });
+    const now = locked && usable ? await realStatus(ctx, job, 'stopped') : { state: locked ? before : ('delete_failed' as const) };
+    finish(ctx, job, { ...now, vmError: error, jobError: error });
     return;
   }
   finish(ctx, job, { state: 'deleted' });

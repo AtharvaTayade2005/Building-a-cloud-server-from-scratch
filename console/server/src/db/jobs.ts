@@ -1,4 +1,4 @@
-import type { JobKind, JobStatus, VmState } from '../api-types.js';
+import type { JobKind, JobStatus, SizeId, VmState } from '../api-types.js';
 import type { JobStep } from '../errors.js';
 import type { Database } from './open.js';
 
@@ -10,6 +10,10 @@ export interface JobOptions {
   resent?: boolean;
   /** Delete only: what the VM was before, in case it has to be given back. */
   previousState?: VmState;
+  /** change_size */
+  size?: SizeId;
+  /** start_at_boot */
+  onboot?: boolean;
   /** How often runTask has sent the request. */
   sends?: number;
 }

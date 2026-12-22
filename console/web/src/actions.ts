@@ -10,6 +10,13 @@ export const ACTION_LABEL: Record<string, string> = {
   'vm.stop': 'Stop VM',
   'vm.delete': 'Delete VM',
   'vm.screen': 'Open VM screen',
+  'vm.reboot': 'Reboot VM',
+  'vm.reset': 'Reset VM',
+  'vm.pause': 'Pause VM',
+  'vm.resume': 'Resume VM',
+  'vm.change_size': 'Change VM size',
+  'vm.start_at_boot': 'Change start at boot',
+  'vm.notes': 'Edit notes and tags',
   'user.create': 'Add user',
   'user.disable': 'Disable user',
   'user.enable': 'Enable user',
@@ -27,7 +34,9 @@ export function describeTarget(a: Audit): { on: string; note: string } {
   return { on: name, note: rest.join(': ') };
 }
 
-const JOB_ACTIONS = new Set(['vm.create', 'vm.start', 'vm.stop', 'vm.delete']);
+const JOB_ACTIONS = new Set([
+  'vm.create', 'vm.start', 'vm.stop', 'vm.delete', 'vm.reboot', 'vm.reset', 'vm.pause', 'vm.resume', 'vm.change_size', 'vm.start_at_boot',
+]);
 
 /** Work on a VM is logged twice: when someone asks for it, and when it ends. Only the second means it happened. */
 export function describeResult(a: Audit, note: string): string {

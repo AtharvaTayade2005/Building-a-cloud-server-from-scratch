@@ -64,16 +64,24 @@ export async function runStart(ctx: JobCtx, job: JobRow): Promise<void> {
   }
 }
 
-/** The state to show after a failed start, stop or delete: whatever Proxmox says, or the old one. */
-export async function realState(ctx: JobCtx, job: JobRow, fallback: 'running' | 'stopped'): Promise<'running' | 'stopped'> {
+export interface RealStatus {
+  state: 'running' | 'stopped';
+  paused: boolean;
+}
+
+/** The state to show when a job ends: whatever Proxmox says, or the given one if it cannot be asked. */
+export async function realStatus(ctx: JobCtx, job: JobRow, fallback: 'running' | 'stopped'): Promise<RealStatus> {
+  const row = getVm(ctx.db, job.vm_id) as VmRow;
+  const otherwise = { state: fallback, paused: fallback === 'running' && row.paused === 1 };
   try {
-    const row = getVm(ctx.db, job.vm_id) as VmRow;
     const vm = (await ctx.client.listVms()).find((v) => v.vmid === row.vmid);
-    const status = vm && (await ctx.client.getStatus(vm.node, vm.vmid)).status;
-    return status === 'running' || status === 'stopped' ? status : fallback;
+    if (!vm) return otherwise;
+    const { status, qmpstatus } = await ctx.client.getStatus(vm.node, vm.vmid);
+    if (status !== 'running' && status !== 'stopped') return otherwise;
+    return { state: status, paused: status === 'running' && qmpstatus === 'paused' };
   } catch (err) {
     if (!transientRead(err)) ctx.log('could not read the VM status after a failure');
-    return fallback;
+    return otherwise;
   }
 }
 
@@ -83,7 +91,7 @@ export async function advanceStart(ctx: JobCtx, job: JobRow): Promise<void> {
   } catch (err) {
     if (err instanceof Stopped || err instanceof Superseded || ctx.signal.aborted) throw err;
     const error = describeError(ctx, err, 'START_FAILED');
-    finish(ctx, job, { state: await realState(ctx, job, 'stopped'), vmError: error, jobError: error });
+    finish(ctx, job, { ...(await realStatus(ctx, job, 'stopped')), vmError: error, jobError: error });
     return;
   }
   finish(ctx, job, { state: 'running' });
@@ -121,7 +129,7 @@ export async function advanceStop(ctx: JobCtx, job: JobRow): Promise<void> {
   } catch (err) {
     if (err instanceof Stopped || err instanceof Superseded || ctx.signal.aborted) throw err;
     const error = describeError(ctx, err, 'STOP_FAILED');
-    finish(ctx, job, { state: await realState(ctx, job, 'running'), vmError: error, jobError: error });
+    finish(ctx, job, { ...(await realStatus(ctx, job, 'running')), vmError: error, jobError: error });
     return;
   }
   ctx.hub.closeByVm(job.vm_id);

@@ -7,6 +7,7 @@ import type { UserRow } from '../db/users.js';
 import { AppError } from '../errors.js';
 import type { AuthService } from '../services/auth.js';
 import type { TemplateService } from '../services/templates.js';
+import type { VmActions } from '../services/vm-actions.js';
 import type { UserService } from '../services/users.js';
 import type { VmService } from '../services/vms.js';
 
@@ -17,6 +18,7 @@ export interface RouteDeps {
   users: UserService;
   templates: TemplateService;
   vms: VmService;
+  actions: VmActions;
   monitor: { reachable: boolean; lastContactAt: number | null };
   cookie: { name: string; secure: boolean };
 }

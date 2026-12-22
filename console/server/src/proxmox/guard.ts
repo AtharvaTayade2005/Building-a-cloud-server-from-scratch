@@ -12,6 +12,8 @@ export interface ManagedVm {
   readonly vmid: number;
   readonly node: string;
   readonly status: 'running' | 'stopped';
+  /** Running, but frozen. */
+  readonly paused: boolean;
   readonly lock?: string;
   readonly [brand]: true;
 }
@@ -47,5 +49,7 @@ export async function assertManaged(deps: GuardDeps, vmRowId: number): Promise<M
   if (description.split('\n')[0]?.trim() !== markerFor(row.public_id)) throw new GuardError('NO_MARKER');
   // The list above finds the VM; its status may be seconds old, so ask the node itself, last of all.
   const now = await client.getStatus(vm.node, vm.vmid);
-  return { vmid: vm.vmid, node: vm.node, status: now.status === 'running' ? 'running' : 'stopped', lock: now.lock } as ManagedVm;
+  const status = now.status === 'running' ? 'running' : 'stopped';
+  const paused = status === 'running' && now.qmpstatus === 'paused';
+  return { vmid: vm.vmid, node: vm.node, status, paused, lock: now.lock } as ManagedVm;
 }

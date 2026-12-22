@@ -1,6 +1,6 @@
 import type {
   AdminStatus, AdminTemplate, AdminUser, ApiErrorBody, Audit, ConsoleTicket, CreatedUser, ErrorInfo,
-  Items, LaunchInput, Limits, Me, Options, Role, Vm,
+  Items, LaunchInput, Limits, Me, Options, Role, SizeId, Vm,
 } from '../../server/src/api-types.ts';
 
 export class ApiError extends Error {
@@ -74,6 +74,10 @@ export const api = {
   start: (id: string) => call<Vm>('POST', `${vmPath(id)}/start`),
   stop: (id: string, mode: 'shutdown' | 'force') => call<Vm>('POST', `${vmPath(id)}/stop`, { mode }),
   remove: (id: string, confirmName: string) => call<Vm>('DELETE', vmPath(id), { confirmName }),
+  power: (id: string, action: 'reboot' | 'reset' | 'pause' | 'resume') => call<Vm>('POST', `${vmPath(id)}/${action}`),
+  changeSize: (id: string, size: SizeId) => call<Vm>('POST', `${vmPath(id)}/size`, { size }),
+  startAtBoot: (id: string, enabled: boolean) => call<Vm>('POST', `${vmPath(id)}/start-at-boot`, { enabled }),
+  updateNotes: (id: string, change: { notes?: string; tags?: string[] }) => call<Vm>('PATCH', vmPath(id), change),
   consoleTicket: (id: string) => call<ConsoleTicket>('POST', `${vmPath(id)}/console-ticket`),
 
   adminStatus: () => call<AdminStatus>('GET', '/api/admin/status'),

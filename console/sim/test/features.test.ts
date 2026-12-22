@@ -11,6 +11,14 @@ const get = async (path: string, secret = sim.tokenSecret) => {
   const res = await fetch(`${sim.apiUrl}/api2/json${path}`, { headers: { authorization: `PVEAPIToken=${sim.tokenId}=${secret}` } });
   return { status: res.status, data: ((await res.json()) as { data: any }).data };
 };
+const send = async (method: string, path: string, params: Record<string, string> = {}) =>
+  (
+    await fetch(`${sim.apiUrl}/api2/json${path}`, {
+      method,
+      headers: { authorization: `PVEAPIToken=${sim.tokenId}=${sim.tokenSecret}`, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams(params).toString(),
+    })
+  ).status;
 const storages = async () => [...new Set<string>((await get('/cluster/resources?type=storage')).data.map((s: any) => s.storage))];
 const pools = async () => (await get('/pools')).data.map((p: any) => p.poolid);
 const bridges = async () => (await get('/nodes/pve1/network?type=any_bridge')).data.map((n: any) => n.iface);
@@ -65,4 +73,30 @@ describe('simulator: rights and read calls', () => {
     expect((await get('/nodes/pve1/qemu/9000/config')).status).toBe(403);
     expect((await get('/nodes/pve3/qemu/101/config')).status).toBe(403);
   });
+
+  it('power actions need VM.PowerMgmt, and settings are refused on a stale copy', async () => {
+    await start();
+    sim.control.patch(5000, { pool: 'console', status: 'running' });
+    const vm = `/nodes/pve1/qemu/5000`;
+    const { digest } = (await get(`${vm}/config?current=1`)).data;
+    expect(await send('PUT', `${vm}/config`, { digest, onboot: '1' })).toBe(200);
+    expect(await send('PUT', `${vm}/config`, { digest, onboot: '0' })).toBe(500);
+    expect(await send('PUT', `${vm}/config`, { cores: '4' })).toBe(200);
+    expect((await get(`${vm}/config?current=1`)).data.cores).toBeUndefined();
+    expect((await get(`${vm}/config`)).data.cores).toBe(4);
+    for (const action of ['reboot', 'reset', 'suspend', 'resume']) {
+      expect(await send('POST', `${vm}/status/${action}`), action).toBe(200);
+      expect(await send('POST', `/nodes/pve3/qemu/101/status/${action}`), action).toBe(403);
+    }
+    sim.control.setAcl('/pool/console', ['VM.Audit']);
+    for (const action of ['reboot', 'reset', 'suspend', 'resume']) expect(await send('POST', `${vm}/status/${action}`), action).toBe(403);
+  });
+
+  it('shows a paused VM as paused', async () => {
+    await start();
+    sim.control.patch(5000, { pool: 'console', status: 'running', paused: true });
+    expect((await get('/nodes/pve1/qemu/5000/status/current')).data).toMatchObject({ status: 'running', qmpstatus: 'paused' });
+    expect((await get('/cluster/resources?type=vm')).data.find((v: any) => v.vmid === 5000).status).toBe('paused');
+  });
 });
+

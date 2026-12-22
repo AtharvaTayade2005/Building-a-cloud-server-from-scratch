@@ -1,6 +1,6 @@
 // The fake Proxmox API: only the calls the console makes, with the same permission checks and the same
 // awkward behaviour (errors in the HTTP status line, a half-copied VM that the token cannot see, ...).
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -8,8 +8,8 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { bridgePath, hasPriv, permissionsOf } from './acl.js';
 import type { Injections } from './control.js';
 import { serveRfb } from './rfb.js';
-import { BRIDGES, GIB, listedStatus, memoryBytes, POOL, setStatus, STORAGE, TEMPLATE_POOL, type SimState, type SimVm } from './state.js';
-import type { TaskRunner } from './tasks.js';
+import { applyPending, BRIDGES, GIB, listedStatus, memoryBytes, POOL, setStatus, STORAGE, TEMPLATE_POOL, type SimState, type SimVm } from './state.js';
+import type { TaskPlan, TaskRunner } from './tasks.js';
 
 export interface LoggedRequest {
   time: number;
@@ -94,6 +94,14 @@ export function createApi(deps: ApiDeps) {
     for (const [ws, vmid] of screens) if (vmid === vm.vmid) ws.close();
   };
 
+  /** Every task goes through here, so any kind of task can be made to fail. */
+  const startTask = (node: string, type: string, id: string, plan: TaskPlan): string => {
+    const injected = injections.take('task_fail', { vmid: Number(id), path: type }) ? `${type} failed: unexpected status` : undefined;
+    return tasks.start(node, type, id, deps.tokenId, { ...plan, fail: plan.fail ?? injected });
+  };
+
+  const digestOf = (vm: SimVm) => createHash('sha1').update(JSON.stringify([vm.config, vm.pending ?? {}])).digest('hex');
+
   const newMac = () => `BC:24:11:${[...randomBytes(3)].map((b) => b.toString(16).padStart(2, '0')).join(':').toUpperCase()}`;
 
   function clone(node: string, source: SimVm, p: Map<string, string>): string {
@@ -146,7 +154,7 @@ export function createApi(deps: ApiDeps) {
       if (extraNet) vm.config['net1'] = `virtio=${newMac()},bridge=vmbr0`;
     };
 
-    return tasks.start(node, 'qmclone', String(source.vmid), deps.tokenId, {
+    return startTask(node, 'qmclone', String(source.vmid), {
       durationMs: deps.cloneMs,
       fail: partial || partialManaged ? 'clone failed: unexpected status' : fail,
       onStep(fraction) {
@@ -170,7 +178,9 @@ export function createApi(deps: ApiDeps) {
   function setConfig(vm: SimVm, p: Map<string, string>): null {
     const perm = (priv: string) => requirePriv(`/vms/${vm.vmid}`, priv);
     const updates: Record<string, string | number> = {};
+    const digest = p.get('digest');
     for (const [key, value] of p) {
+      if (key === 'digest') continue;
       if (key === 'cores' || key === 'sockets' || key === 'memory') {
         perm(key === 'memory' ? 'VM.Config.Memory' : 'VM.Config.CPU');
         const n = Number(value);
@@ -201,6 +211,10 @@ export function createApi(deps: ApiDeps) {
       } else if (key === 'name' || key === 'description' || key === 'agent') {
         perm('VM.Config.Options');
         updates[key] = value;
+      } else if (key === 'onboot') {
+        perm('VM.Config.Options');
+        if (value !== '0' && value !== '1') throw badParam(key, 'type check (boolean) failed');
+        updates[key] = Number(value);
       } else if (key === 'boot') {
         perm('VM.Config.Disk');
         updates[key] = value;
@@ -210,7 +224,16 @@ export function createApi(deps: ApiDeps) {
     }
     notLocked(vm);
     if (injections.take('configure_fail', { vmid: vm.vmid })) throw new ApiError(500, 'unable to write VM config: cluster not ready - no quorum?');
-    Object.assign(vm.config, updates);
+    if (digest !== undefined && digest !== digestOf(vm)) throw new ApiError(500, 'detected modified configuration - file changed by other user? Try again.');
+    for (const [key, value] of Object.entries(updates)) {
+      // Hardware changes to a running VM wait for its next start.
+      const waits = vm.status === 'running' && /^(cores|sockets|memory|net\d+)$/.test(key);
+      if (waits) vm.pending = { ...vm.pending, [key]: value };
+      else {
+        vm.config[key] = value;
+        delete vm.pending?.[key];
+      }
+    }
     return null;
   }
 
@@ -226,26 +249,40 @@ export function createApi(deps: ApiDeps) {
     const next = wanted[1] ? Number(size[1]) + Number(wanted[2]) : Number(wanted[2]);
     if (next < Number(size[1])) throw new ApiError(500, 'shrinking disks is not supported');
     const fail = injections.take('resize_fail', { vmid: vm.vmid }) ? "resize failed: rbd error: (28) No space left on device" : undefined;
-    return tasks.start(vm.node, 'resize', String(vm.vmid), deps.tokenId, {
+    return startTask(vm.node, 'resize', String(vm.vmid), {
       durationMs: deps.otherMs,
       fail,
       onOk: () => (vm.config[disk] = current.replace(/size=\d+G/, `size=${next}G`)),
     });
   }
 
-  function power(vm: SimVm, action: 'start' | 'shutdown' | 'stop'): string {
+  type Power = 'start' | 'shutdown' | 'stop' | 'reboot' | 'reset' | 'suspend' | 'resume';
+
+  function power(vm: SimVm, action: Power): string {
     requirePriv(`/vms/${vm.vmid}`, 'VM.PowerMgmt');
     if (vm.template) throw new ApiError(500, "you can't start a VM if it's a template");
     if (action === 'start' && vm.status === 'running') throw new ApiError(500, `VM ${vm.vmid} already running`);
+    if (['reboot', 'reset', 'suspend', 'resume'].includes(action) && vm.status !== 'running') throw new ApiError(500, `VM ${vm.vmid} not running`);
+    if (action === 'reboot' && vm.paused) throw new ApiError(500, 'VM is paused - cannot shutdown');
     // As in Proxmox: a lock is noticed by the task itself, not by the request that starts it.
     let fail = vm.lock ? `VM is locked (${vm.lock})` : undefined;
     if (action === 'start' && injections.take('start_fail', { vmid: vm.vmid })) fail = 'start failed: QEMU exited with code 1';
-    if (action === 'shutdown' && injections.take('shutdown_timeout', { vmid: vm.vmid })) fail = 'VM quit/powerdown failed - got timeout';
-    return tasks.start(vm.node, `qm${action}`, String(vm.vmid), deps.tokenId, {
+    if (action === 'shutdown' && vm.paused) fail = 'VM is paused - cannot shutdown';
+    if ((action === 'shutdown' || action === 'reboot') && injections.take('shutdown_timeout', { vmid: vm.vmid })) {
+      fail = 'VM quit/powerdown failed - got timeout';
+    }
+    const type = action === 'suspend' ? 'qmpause' : `qm${action}`;
+    return startTask(vm.node, type, String(vm.vmid), {
       durationMs: deps.otherMs,
       fail,
       onOk() {
-        setStatus(vm, action === 'start' ? 'running' : 'stopped', deps.statusLagMs);
+        if (action === 'suspend') vm.paused = true;
+        else if (action === 'resume') delete vm.paused;
+        else if (action === 'reset') delete vm.paused;
+        else {
+          if (action === 'start' || action === 'reboot') applyPending(vm);
+          setStatus(vm, action === 'start' || action === 'reboot' ? 'running' : 'stopped', deps.statusLagMs);
+        }
         vmChanged(vm);
       },
     });
@@ -257,7 +294,7 @@ export function createApi(deps: ApiDeps) {
     const fail = vm.lock
       ? `VM is locked (${vm.lock})`
       : injections.take('delete_fail', { vmid: vm.vmid }) ? 'rbd error: image is still being used' : undefined;
-    return tasks.start(vm.node, 'qmdestroy', String(vm.vmid), deps.tokenId, {
+    return startTask(vm.node, 'qmdestroy', String(vm.vmid), {
       durationMs: deps.otherMs,
       fail,
       onOk() {
@@ -396,22 +433,24 @@ export function createApi(deps: ApiDeps) {
       if (method === 'GET' && sub === '/config') {
         return {
           ...vm.config,
+          // Without current=1 Proxmox shows the settings as they will be after the next start.
+          ...(params.get('current') === '1' ? {} : vm.pending),
           ...(vm.config['cipassword'] !== undefined ? { cipassword: '**********' } : {}),
           ...(vm.template ? { template: 1 } : {}),
           ...(vm.lock ? { lock: vm.lock } : {}),
-          digest: '0'.repeat(40),
+          digest: digestOf(vm),
         };
       }
       if (method === 'GET' && sub === '/status/current') {
-        return { vmid, status: vm.status, name: vm.config['name'], ...(vm.lock ? { lock: vm.lock } : {}) };
+        const qmpstatus = vm.paused ? 'paused' : vm.status;
+        return { vmid, status: vm.status, qmpstatus, name: vm.config['name'], ...(vm.lock ? { lock: vm.lock } : {}) };
       }
       if (method === 'PUT' && sub === '/config') return setConfig(vm, params);
       if (method === 'PUT' && sub === '/resize') return resize(vm, params);
       if (method === 'POST' && sub === '/clone') return clone(node, vm, params);
       if (method === 'DELETE' && sub === '') return destroy(vm);
-      if (method === 'POST' && sub === '/status/start') return power(vm, 'start');
-      if (method === 'POST' && sub === '/status/shutdown') return power(vm, 'shutdown');
-      if (method === 'POST' && sub === '/status/stop') return power(vm, 'stop');
+      const action = /^\/status\/(start|shutdown|stop|reboot|reset|suspend|resume)$/.exec(sub)?.[1] as Power | undefined;
+      if (method === 'POST' && action) return power(vm, action);
       if (method === 'POST' && sub === '/vncproxy') return vncProxy(vm);
     }
     throw new ApiError(501, `Method '${method} ${path}' not implemented`);
@@ -466,7 +505,7 @@ export function createApi(deps: ApiDeps) {
       record(call);
       const vmid = Number(/\/qemu\/(\d+)/.exec(call.path)?.[1] ?? call.params.get('newid'));
       if (injections.take('api_down', { path: call.path })) throw new DropConnection();
-      const hold = injections.take('hold', { path: call.path, vmid });
+      const hold = injections.take('hold', { path: call.path, vmid, method: call.method });
       if (hold) {
         await delay(hold.ms ?? 1000);
         // The caller gave up while we were waiting: nothing happens.
@@ -478,7 +517,7 @@ export function createApi(deps: ApiDeps) {
       if (isClone && injections.take('clone_reply_lost_not_started', { vmid: newid })) throw new DropConnection();
       const lost = isClone && injections.take('clone_reply_lost_started', { vmid: newid }) !== undefined;
       const data = route(call);
-      if (lost) throw new DropConnection();
+      if (lost || (call.method !== 'GET' && injections.take('reply_lost', { path: call.path, vmid }))) throw new DropConnection();
       const slow = injections.take('slow', { path: call.path, vmid });
       if (slow) await delay(slow.ms ?? 1000);
       reply(200, 'OK', { data });

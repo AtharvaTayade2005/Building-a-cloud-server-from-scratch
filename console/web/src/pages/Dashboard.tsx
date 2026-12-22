@@ -29,7 +29,7 @@ function Rack({ me, vms }: { me: Me; vms: Vm[] }) {
             <Link to={`/vms/${vm.id}`} className={`slot slot-${vm.state}`}>
               <strong>{vm.name}</strong>
               <span className="slot-spec">{specs(vm)}</span>
-              <StateBadge state={vm.state} />
+              <StateBadge state={vm.state} paused={vm.paused} />
               {isActive(vm.job) && vm.job.percent !== null && <span className="slot-fill" style={{ width: `${vm.job.percent}%` }} />}
             </Link>
           </li>

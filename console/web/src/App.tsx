@@ -34,7 +34,7 @@ export function App() {
       <Route element={<Layout />}>
         <Route index element={<Dashboard />} />
         <Route path="/vms" element={<Vms />} />
-        <Route path="/vms/:id" element={<VmDetails />} />
+        <Route path="/vms/:id/:tab?" element={<VmDetails />} />
         <Route path="/launch" element={<Launch />} />
         <Route path="/password" element={<ChangePassword />} />
         <Route path="/admin/users" element={adminOnly(<Users />)} />

@@ -48,20 +48,25 @@ export class Monitor {
           continue;
         }
         if (row.error_code === 'NOT_FOUND_IN_PROXMOX') db.prepare('UPDATE vms SET error_code = NULL WHERE id = ?').run(row.id);
-        if ((real.status !== 'running' && real.status !== 'stopped') || real.status === row.state) continue;
+        // The list shows a paused VM as "paused".
+        const listed = real.status === 'paused' ? { state: 'running', paused: 1 } : { state: real.status, paused: 0 };
+        if (listed.state !== 'running' && listed.state !== 'stopped') continue;
+        if (listed.state === row.state && listed.paused === row.paused) continue;
         // The list can be seconds old, so a difference is only a hint. Ask the VM's node before believing it.
-        let status: string;
+        let answer: { status: string; qmpstatus?: string };
         try {
-          status = (await client.getStatus(real.node, real.vmid)).status;
+          answer = await client.getStatus(real.node, real.vmid);
         } catch {
           continue; // moved or node busy: look again next time
         }
         if (this.stopped) return;
-        if ((status !== 'running' && status !== 'stopped') || status === row.state) continue;
+        const { status } = answer;
+        const paused = status === 'running' && answer.qmpstatus === 'paused' ? 1 : 0;
+        if ((status !== 'running' && status !== 'stopped') || (status === row.state && paused === row.paused)) continue;
         // A job may have touched the row while we were asking.
         const changed = db
-          .prepare(`UPDATE vms SET state = ?, updated_at = ? WHERE id = ? AND updated_at = ? AND ${IDLE}`)
-          .run(status, now(), row.id, row.updated_at).changes;
+          .prepare(`UPDATE vms SET state = ?, paused = ?, updated_at = ? WHERE id = ? AND updated_at = ? AND ${IDLE}`)
+          .run(status, paused, now(), row.id, row.updated_at).changes;
         if (changed && status === 'stopped') hub.closeByVm(row.id);
       }
     } catch (err) {

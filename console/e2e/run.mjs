@@ -128,6 +128,58 @@ try {
   await asha.waitForTimeout(300);
   await asha.screenshot({ path: `${shots}10-vm-screen.png` });
 
+  // Power actions, notes and size on the VM page.
+  await asha.goto(vmUrl);
+  const header = asha.locator('.title-row');
+  const dialog = asha.getByRole('dialog');
+  const more = async (item) => {
+    await header.getByText('More', { exact: true }).click();
+    await header.getByRole('button', { name: item }).click();
+  };
+  const idle = () => header.getByText('More', { exact: true }).waitFor();
+  await header.getByRole('button', { name: 'Reboot' }).click();
+  await dialog.getByRole('button', { name: 'Reboot' }).click();
+  await header.getByRole('button', { name: 'Reboot' }).waitFor();
+  await more('Pause');
+  await dialog.getByRole('button', { name: 'Pause' }).click();
+  await header.getByRole('button', { name: 'Resume' }).waitFor();
+  await header.getByText('Paused', { exact: true }).waitFor();
+  await shot(asha, '17-vm-paused');
+  await header.getByRole('button', { name: 'Resume' }).click();
+  await header.getByRole('button', { name: 'Shut down' }).waitFor();
+  await asha.getByLabel('Notes', { exact: true }).fill('Web server for the lab assignment.\nAsk before stopping it.');
+  await asha.getByLabel('Tags', { exact: true }).fill('web, lab-1');
+  await asha.getByRole('button', { name: 'Save notes and tags' }).click();
+  await asha.getByText('Saved', { exact: true }).waitFor();
+  await header.getByRole('button', { name: 'Shut down' }).click();
+  await dialog.getByRole('button', { name: 'Shut down' }).click();
+  await header.getByRole('button', { name: 'Start', exact: true }).waitFor();
+  await more('Change size');
+  await dialog.getByRole('radio', { name: /Small/ }).check();
+  await shot(asha, '18-change-size');
+  await dialog.getByRole('button', { name: 'Change size' }).click();
+  await asha.locator('.facts').getByText('1 vCPU').waitFor();
+  await idle();
+  await more('Turn start at boot on');
+  await dialog.getByRole('button', { name: 'Turn on' }).click();
+  await asha.locator('.facts').getByText('On', { exact: true }).waitFor();
+  await header.getByRole('button', { name: 'Start', exact: true }).click();
+  await header.getByRole('button', { name: 'Shut down' }).waitFor();
+  await header.getByText('More', { exact: true }).click();
+  await shot(asha, '19-vm-details');
+  await header.getByText('More', { exact: true }).click();
+  const vmPhone = await person({ viewport: { width: 360, height: 740 }, storageState: await asha.context().storageState() });
+  await vmPhone.goto(vmUrl);
+  await vmPhone.locator('.facts').waitFor();
+  await shot(vmPhone, '20-vm-phone');
+  const vmWide = await vmPhone.evaluate(() => document.documentElement.scrollWidth);
+  assert(vmWide <= 360, `the VM page is ${vmWide}px wide and scrolls sideways`);
+  await vmPhone.getByText('More', { exact: true }).click();
+  await shot(vmPhone, '21-vm-phone-menu');
+  // Back to the screen, for the check below that disabling the account closes it.
+  await header.getByRole('link', { name: 'Open screen' }).click();
+  await asha.getByText('Connected', { exact: true }).waitFor();
+
   // Ravi can't find Asha's VM, even with its address.
   const ravi = await person();
   await firstLogin(ravi, 'ravi', bobTemp);

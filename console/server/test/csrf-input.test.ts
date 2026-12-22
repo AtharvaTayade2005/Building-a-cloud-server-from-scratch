@@ -17,6 +17,13 @@ async function setup() {
     'POST /api/vms/:id/stop': { path: `/api/vms/${id}/stop`, body: { mode: 'force' } },
     'DELETE /api/vms/:id': { path: `/api/vms/${id}`, body: { confirmName: 'web' } },
     'POST /api/vms/:id/console-ticket': { path: `/api/vms/${id}/console-ticket`, body: {} },
+    'POST /api/vms/:id/reboot': { path: `/api/vms/${id}/reboot`, body: {} },
+    'POST /api/vms/:id/reset': { path: `/api/vms/${id}/reset`, body: {} },
+    'POST /api/vms/:id/pause': { path: `/api/vms/${id}/pause`, body: {} },
+    'POST /api/vms/:id/resume': { path: `/api/vms/${id}/resume`, body: {} },
+    'POST /api/vms/:id/size': { path: `/api/vms/${id}/size`, body: { size: 'medium' } },
+    'POST /api/vms/:id/start-at-boot': { path: `/api/vms/${id}/start-at-boot`, body: { enabled: true } },
+    'PATCH /api/vms/:id': { path: `/api/vms/${id}`, body: { notes: 'a note' } },
     'POST /api/admin/users': { path: '/api/admin/users', body: { username: 'carol', role: 'user' } },
     'PATCH /api/admin/users/:id': { path: `/api/admin/users/${other.userId}`, body: { disabled: true } },
     'POST /api/admin/users/:id/reset-password': { path: `/api/admin/users/${other.userId}/reset-password`, body: {} },
@@ -30,6 +37,8 @@ async function setup() {
       jobs: stack.db.prepare('SELECT * FROM jobs').all(),
       templates: stack.db.prepare('SELECT * FROM templates').all(),
       tickets: stack.db.prepare('SELECT * FROM console_tickets').all(),
+      snapshots: stack.db.prepare('SELECT * FROM snapshots').all(),
+      backups: stack.db.prepare('SELECT * FROM backups').all(),
       mutations: stack.mutations().length,
     });
   return { stack, admin, table, snapshot };

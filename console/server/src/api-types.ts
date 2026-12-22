@@ -5,7 +5,8 @@ export type SizeId = 'small' | 'medium' | 'large';
 export type VmState =
   | 'queued' | 'creating' | 'running' | 'stopped' | 'deleting'
   | 'deleted' | 'create_failed' | 'cleanup_failed' | 'delete_failed';
-export type JobKind = 'create' | 'start' | 'stop' | 'delete';
+export type JobKind =
+  | 'create' | 'start' | 'stop' | 'delete' | 'reboot' | 'reset' | 'pause' | 'resume' | 'change_size' | 'start_at_boot';
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 export type AuditResult = 'ok' | 'denied' | 'failed';
 
@@ -25,6 +26,10 @@ export interface Vm {
   id: string; name: string; owner: string; isMine: boolean; templateName: string;
   size: SizeId; cores: number; memoryMb: number; diskGb: number;
   state: VmState; error: ErrorInfo | null; createdAt: number;
+  /** Only ever true while the state is "running". */
+  paused: boolean; startAtBoot: boolean;
+  /** Kept by the console only; Proxmox does not see them. */
+  notes: string; tags: string[];
   /** Active job, or the latest one if it failed. Otherwise null. */
   job: Job | null;
   /** Proxmox VM ID. Present only in answers to an admin. */

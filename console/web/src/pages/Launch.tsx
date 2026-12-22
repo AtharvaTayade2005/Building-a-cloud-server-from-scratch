@@ -5,11 +5,10 @@ import { api, ApiError } from '../api.ts';
 import { Alert, ErrorAlert } from '../components/Alert.tsx';
 import { Field } from '../components/Field.tsx';
 import { Loading } from '../components/Loading.tsx';
-import { gb, specs } from '../format.ts';
+import { gb, SIZE_NAME, specs } from '../format.ts';
 import { usePolling } from '../usePolling.ts';
 
 const STEPS = ['Name', 'Template', 'Size', 'Login', 'Review'] as const;
-const SIZE_NAME: Record<SizeId, string> = { small: 'Small', medium: 'Medium', large: 'Large' };
 const SIZE_USE: Record<SizeId, string> = {
   small: 'Learning Linux, small scripts', medium: 'A web app with a database', large: 'Compiling, several services at once',
 };
@@ -124,7 +123,7 @@ function Wizard({ me, options }: { me: Me; options: Options }) {
 
         {step === 2 && (
           <fieldset className="choices">
-            <legend>You can't change the size later in this version, so think about what you'll run.</legend>
+            <legend>Processors and memory can be changed later while the VM is off. The disk can't be made smaller.</legend>
             {options.sizes.map((s) => {
               const problem = sizeProblem(s, me.limits, me.usage, template);
               return (

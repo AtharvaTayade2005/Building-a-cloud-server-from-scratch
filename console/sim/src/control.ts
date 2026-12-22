@@ -5,6 +5,7 @@ export const INJECT_KINDS = [
   'clone_fail_clean', 'clone_partial', 'clone_partial_managed', 'storage_lock_timeout',
   'clone_reply_lost_started', 'clone_reply_lost_not_started', 'configure_fail', 'resize_fail', 'start_fail',
   'shutdown_timeout', 'delete_fail', 'node_offline', 'api_down', 'slow', 'hold', 'add_net_after_clone',
+  'reply_lost', 'task_fail',
 ] as const;
 export type InjectKind = (typeof INJECT_KINDS)[number];
 
@@ -17,8 +18,10 @@ export interface Injection {
   ms?: number;
   /** node_offline: which node (default all). */
   node?: string;
-  /** slow and hold: only requests whose path contains this text. */
+  /** slow, hold and reply_lost: only requests whose path contains this text. task_fail: the task type. */
   match?: string;
+  /** hold: only requests made this way, e.g. PUT. */
+  method?: string;
 }
 
 interface Active extends Injection {
@@ -38,7 +41,7 @@ export class Injections {
   }
 
   /** Returns the matching injection and uses up one of its `times`. */
-  take(kind: InjectKind, match: { vmid?: number; node?: string; path?: string } = {}): Injection | undefined {
+  take(kind: InjectKind, match: { vmid?: number; node?: string; path?: string; method?: string } = {}): Injection | undefined {
     const now = Date.now();
     this.list = this.list.filter((a) => a.left > 0 && (a.until === undefined || a.until > now));
     const found = this.list.find(
@@ -46,7 +49,8 @@ export class Injections {
         a.kind === kind &&
         (a.vmid === undefined || a.vmid === match.vmid) &&
         (a.node === undefined || a.node === match.node) &&
-        (a.match === undefined || (match.path?.includes(a.match) ?? false)),
+        (a.match === undefined || (match.path?.includes(a.match) ?? false)) &&
+        (a.method === undefined || a.method === match.method),
     );
     if (found) found.left -= 1;
     return found;
@@ -64,6 +68,9 @@ export interface VmPatch {
   pool?: string | null;
   lock?: string | null;
   remove?: boolean;
+  /** Changes waiting for the next start; null drops them all. */
+  pending?: Record<string, string | number> | null;
+  paused?: boolean;
 }
 
 export interface SimControl {
@@ -109,6 +116,9 @@ export function createControl(state: SimState, injections: Injections, statusLag
         else vm.config[k] = v;
       }
       if (p.status) setStatus(vm, p.status, statusLagMs);
+      if (p.paused !== undefined) vm.paused = p.paused;
+      if (p.pending === null) delete vm.pending;
+      else if (p.pending) vm.pending = { ...vm.pending, ...p.pending };
       if (p.pool === null) delete vm.pool;
       else if (p.pool) vm.pool = p.pool;
       if (p.lock === null) delete vm.lock;

@@ -8,10 +8,14 @@ const attempts = (client: Client, id: string) => [
   client.post(`/api/vms/${id}/stop`, { mode: 'force' }),
   client.delete(`/api/vms/${id}`, { confirmName: 'mine' }),
   client.post(`/api/vms/${id}/console-ticket`),
+  ...['reboot', 'reset', 'pause', 'resume'].map((action) => client.post(`/api/vms/${id}/${action}`)),
+  client.post(`/api/vms/${id}/size`, { size: 'medium' }),
+  client.post(`/api/vms/${id}/start-at-boot`, { enabled: true }),
+  client.patch(`/api/vms/${id}`, { notes: 'mine now' }),
 ];
 
 describe('ownership', () => {
-  it("OW1 another user's VM looks exactly like one that does not exist", async () => {
+  it("OW1 IS1 another user's VM looks exactly like one that does not exist", async () => {
     const stack = await Stack.start();
     const admin = await stack.admin();
     const alice = await stack.user(admin, 'alice');
@@ -25,13 +29,13 @@ describe('ownership', () => {
     const reference = await bob.get('/api/vms/AAAAAAAAAAAA');
     expect(reference.status).toBe(404);
     const changed = mine.id.slice(0, -1) + (mine.id.endsWith('A') ? 'B' : 'A');
-    for (const id of [mine.id, changed, String(stack.vmid(mine.id)), gone.id]) {
+    for (const id of [mine.id, changed, String(stack.vmid(mine.id)), '5000', gone.id]) {
       for (const res of await Promise.all(attempts(bob, id))) expect([id, res.status, res.text]).toEqual([id, 404, reference.text]);
     }
     expect((await bob.get('/api/vms')).body.items).toEqual([]);
     expect(JSON.stringify((await bob.get('/api/activity')).body)).not.toContain(mine.id);
     expect(stack.mutations()).toHaveLength(before);
-    expect((await alice.vm(mine.id)).state).toBe('running');
+    expect(await alice.vm(mine.id)).toMatchObject({ state: 'running', notes: '', size: 'small' });
   });
 
   it('an admin may view, stop, start and delete, but not open the screen', async () => {

@@ -3,30 +3,26 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import type { Vm } from '../../../server/src/api-types.ts';
 import { api, ApiError } from '../api.ts';
 import { useMe } from '../auth.tsx';
-import { ActivityList } from '../components/ActivityList.tsx';
 import { ErrorAlert } from '../components/Alert.tsx';
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
 import { Field } from '../components/Field.tsx';
 import { isActive, JobProgress } from '../components/JobProgress.tsx';
 import { Loading } from '../components/Loading.tsx';
 import { StateBadge } from '../components/StateBadge.tsx';
-import { gb, when } from '../format.ts';
+import { Tabs } from '../components/Tabs.tsx';
 import { usePolling } from '../usePolling.ts';
+import { ChangeSizeDialog, StartAtBootDialog } from './vm/Dialogs.tsx';
+import { History } from './vm/History.tsx';
+import { Overview } from './vm/Overview.tsx';
+import { NotFound } from './NotFound.tsx';
 
-type Dialog = 'shutdown' | 'force' | 'delete' | null;
+type Dialog = 'shutdown' | 'force' | 'delete' | 'reboot' | 'reset' | 'pause' | 'size' | 'boot' | null;
 
 export function VmDetails() {
-  const { id = '' } = useParams();
+  const { id = '', tab } = useParams();
   const me = useMe();
   const navigate = useNavigate();
-  const { data, error, reload } = usePolling(
-    async () => {
-      const [vm, activity] = await Promise.all([api.vm(id), api.vmActivity(id)]);
-      return { vm, activity: activity.items };
-    },
-    (d) => isActive(d.vm.job),
-    id,
-  );
+  const { data: vm, error, reload } = usePolling(() => api.vm(id), (v) => isActive(v.job), id);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [typed, setTyped] = useState('');
   const [actionError, setActionError] = useState<ApiError | null>(null);
@@ -40,9 +36,9 @@ export function VmDetails() {
       </>
     );
   }
-  if (!data) return error ? <ErrorAlert error={error} /> : <Loading />;
+  if (!vm) return error ? <ErrorAlert error={error} /> : <Loading />;
+  if (tab !== undefined && tab !== 'activity') return <NotFound />;
 
-  const { vm, activity } = data;
   const busy = isActive(vm.job);
   const stuck = vm.state === 'cleanup_failed' || vm.state === 'delete_failed';
   const canDelete = me.role === 'admin' || !stuck;
@@ -53,27 +49,47 @@ export function VmDetails() {
     await action();
     await reload();
   }
-  async function start() {
+  // For the two actions that need no question first.
+  async function now(action: () => Promise<Vm>) {
     try {
-      await act(() => api.start(vm.id));
+      await act(action);
     } catch (e) {
       if (!(e instanceof ApiError)) throw e;
       setActionError(e);
     }
   }
   const failure = vm.error ?? (vm.job?.status === 'failed' ? vm.job.error : null);
+  const paused = vm.paused;
+  const awake = vm.state === 'running' && !paused;
+  const off = vm.state === 'stopped';
+  const close = () => setDialog(null);
 
   return (
     <>
       <p className="back"><Link to="/vms">Back to VMs</Link></p>
       <div className="title-row">
-        <div className="title-state"><h1>{vm.name}</h1><StateBadge state={vm.state} /></div>
+        <div className="title-state"><h1>{vm.name}</h1><StateBadge state={vm.state} paused={paused} /></div>
         <div className="actions">
-          {vm.state === 'running' && !busy && vm.isMine && <Link className="button primary" to={`/vms/${vm.id}/screen`}>Open screen</Link>}
-          {vm.state === 'stopped' && !busy && <button className="primary" onClick={() => void start()}>Start</button>}
-          {vm.state === 'running' && !busy && <button onClick={() => setDialog('shutdown')}>Shut down</button>}
+          {awake && !busy && vm.isMine && <Link className="button primary" to={`/vms/${vm.id}/screen`}>Open screen</Link>}
+          {off && !busy && <button className="primary" onClick={() => void now(() => api.start(vm.id))}>Start</button>}
+          {paused && !busy && <button className="primary" onClick={() => void now(() => api.power(vm.id, 'resume'))}>Resume</button>}
+          {awake && !busy && <button onClick={() => setDialog('shutdown')}>Shut down</button>}
+          {awake && !busy && <button onClick={() => setDialog('reboot')}>Reboot</button>}
           {vm.state === 'running' && !busy && <button className="danger" onClick={() => setDialog('force')}>Force stop</button>}
           {(!busy || waiting) && canDelete && <button className="danger" onClick={() => { setTyped(''); setDialog('delete'); }}>{waiting ? 'Cancel launch' : 'Delete'}</button>}
+          {(awake || off) && !busy && (
+            <details className="menu" key={vm.state}>
+              <summary className="button">More</summary>
+              {/* Choosing something closes the menu again. */}
+              <div onClick={(e) => e.currentTarget.parentElement!.removeAttribute('open')}>
+                {awake && <button onClick={() => setDialog('reset')}>Reset</button>}
+                {awake && <button onClick={() => setDialog('pause')}>Pause</button>}
+                <button disabled={!off} onClick={() => setDialog('size')}>Change size</button>
+                {!off && <span className="hint">Shut the VM down to change its size.</span>}
+                <button onClick={() => setDialog('boot')}>{vm.startAtBoot ? 'Turn start at boot off' : 'Turn start at boot on'}</button>
+              </div>
+            </details>
+          )}
         </div>
       </div>
 
@@ -83,23 +99,27 @@ export function VmDetails() {
       {!busy && failure && <ErrorAlert error={failure} />}
       {vm.state === 'create_failed' && <p>Nothing was left behind in Proxmox, and this VM doesn't count towards your limits. <Link to="/launch">Launch another</Link>, then delete this entry.</p>}
 
-      <dl className="facts">
-        {!vm.isMine && <><dt>Owner</dt><dd>{vm.owner}</dd></>}
-        <dt>Template</dt><dd>{vm.templateName}</dd>
-        <dt>Processors</dt><dd>{vm.cores} vCPU</dd>
-        <dt>Memory</dt><dd>{gb(vm.memoryMb)}</dd>
-        <dt>Disk</dt><dd>{vm.diskGb} GB</dd>
-        <dt>Network</dt><dd>Isolated lab network</dd>
-        <dt>Created</dt><dd>{when(vm.createdAt)}</dd>
-        {vm.proxmoxId !== undefined && <><dt>Proxmox ID</dt><dd>{vm.proxmoxId}</dd></>}
-      </dl>
-      {!vm.isMine && vm.state === 'running' && <p className="hint">Only the owner can open this VM's screen, because it may show their private data.</p>}
+      <Tabs label="About this VM" tabs={[{ to: `/vms/${vm.id}`, label: 'Details' }, { to: `/vms/${vm.id}/activity`, label: 'Activity' }]} />
+      {tab === undefined && <Overview key={vm.id} vm={vm} onChange={reload} />}
+      {tab === 'activity' && <History id={vm.id} busy={busy} />}
 
-      <section aria-labelledby="activity-title">
-        <h2 id="activity-title">Activity</h2>
-        <ActivityList items={activity} />
-      </section>
-
+      {dialog === 'reboot' && (
+        <ConfirmDialog title={`Reboot ${vm.name}?`} confirmLabel="Reboot" onClose={close} onConfirm={() => act(() => api.power(vm.id, 'reboot'))}>
+          <p>The VM is asked to shut itself down and start again. It can take a minute.</p>
+        </ConfirmDialog>
+      )}
+      {dialog === 'reset' && (
+        <ConfirmDialog danger title={`Reset ${vm.name}?`} confirmLabel="Reset" onClose={close} onConfirm={() => act(() => api.power(vm.id, 'reset'))}>
+          <p>This is like pressing the reset button. Unsaved work in the VM is lost. Use it only if Reboot doesn't work.</p>
+        </ConfirmDialog>
+      )}
+      {dialog === 'pause' && (
+        <ConfirmDialog title={`Pause ${vm.name}?`} confirmLabel="Pause" onClose={close} onConfirm={() => act(() => api.power(vm.id, 'pause'))}>
+          <p>The VM freezes where it is and keeps its memory until you resume it. It still counts towards your limits.</p>
+        </ConfirmDialog>
+      )}
+      {dialog === 'size' && <ChangeSizeDialog vm={vm} onClose={close} act={act} />}
+      {dialog === 'boot' && <StartAtBootDialog vm={vm} onClose={close} act={act} />}
       {dialog === 'shutdown' && (
         <ConfirmDialog title={`Shut down ${vm.name}?`} confirmLabel="Shut down" onClose={() => setDialog(null)} onConfirm={() => act(() => api.stop(vm.id, 'shutdown'))}>
           <p>The VM is asked to switch itself off, like choosing "Shut down" on a laptop. It can take up to a minute.</p>

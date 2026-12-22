@@ -14,6 +14,8 @@ export function StatusLight({ tone, label }: { tone: Tone; label: string }) {
   return <span className={`state state-${tone}`}>{label}</span>;
 }
 
-export function StateBadge({ state }: { state: VmState }) {
+export function StateBadge({ state, paused }: { state: VmState; paused?: boolean }) {
+  // Someone has to resume it, so it is not "running" to the person looking.
+  if (paused) return <StatusLight tone="wait" label="Paused" />;
   return <StatusLight tone={TONE[state]} label={STATE_LABEL[state]} />;
 }

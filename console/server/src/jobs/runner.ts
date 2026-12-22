@@ -4,6 +4,8 @@ import type { Context } from '../context.js';
 import { claimJob, queuedJobs, runningJobs, type JobRow } from '../db/jobs.js';
 import { setVmState } from '../db/vms.js';
 import type { TemplateService } from '../services/templates.js';
+import { advancePowerAction } from './actions.js';
+import { advanceChangeSize, advanceStartAtBoot } from './config.js';
 import { advanceCreate } from './create.js';
 import { advanceDelete } from './delete.js';
 import { advanceStart, advanceStop } from './power.js';
@@ -12,6 +14,11 @@ import { Stopped, Superseded, type JobCtx } from './wait-task.js';
 type Lane = 'create' | 'power' | 'slow';
 
 const POWER_LANE = 4;
+const ADVANCE: Record<JobRow['kind'], (ctx: JobCtx, job: JobRow) => Promise<void>> = {
+  create: advanceCreate, start: advanceStart, stop: advanceStop, delete: advanceDelete,
+  reboot: advancePowerAction, reset: advancePowerAction, pause: advancePowerAction, resume: advancePowerAction,
+  change_size: advanceChangeSize, start_at_boot: advanceStartAtBoot,
+};
 /** Storage work that can take hours. One at a time, so it never holds up Start and Stop. */
 const SLOW_KINDS: ReadonlySet<string> = new Set(['backup_create', 'restore', 'rollback']);
 const laneOf = (kind: string): Lane => (kind === 'create' ? 'create' : SLOW_KINDS.has(kind) ? 'slow' : 'power');
@@ -73,8 +80,7 @@ export class JobRunner {
   private launch(job: JobRow): void {
     const lane = laneOf(job.kind);
     this.lanes[lane] += 1;
-    const advance = { create: advanceCreate, start: advanceStart, stop: advanceStop, delete: advanceDelete }[job.kind];
-    const run = advance(this.jobCtx, job)
+    const run = ADVANCE[job.kind](this.jobCtx, job)
       .catch((err: unknown) => {
         if (err instanceof Stopped || err instanceof Superseded || this.stopping.signal.aborted) return;
         // One broken job must not stop the others. It stays "running" and is retried after a restart.

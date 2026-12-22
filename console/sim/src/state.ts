@@ -11,6 +11,10 @@ export interface SimVm {
   /** While set (for example "clone" or "backup") Proxmox refuses changes. */
   lock?: string;
   config: Record<string, string | number>;
+  /** Running, but frozen. */
+  paused?: boolean;
+  /** Settings changed while running that apply at the next start or restart. */
+  pending?: Record<string, string | number>;
 }
 
 /** Rights given to the token on one path. `propagate`: they also apply below it. */
@@ -116,9 +120,20 @@ export function setStatus(vm: SimVm, status: SimVm['status'], lagMs: number): vo
     vm.listed = { status: stillOld, until: Date.now() + lagMs };
   }
   vm.status = status;
+  if (status === 'stopped') delete vm.paused;
 }
 
-export const listedStatus = (vm: SimVm) => (vm.listed && vm.listed.until > Date.now() ? vm.listed.status : vm.status);
+/** As Proxmox's list does, a paused VM is shown as "paused". */
+export const listedStatus = (vm: SimVm): string => {
+  if (vm.paused) return 'paused';
+  return vm.listed && vm.listed.until > Date.now() ? vm.listed.status : vm.status;
+};
+
+/** What a start or restart does with waiting changes. */
+export function applyPending(vm: SimVm): void {
+  Object.assign(vm.config, vm.pending);
+  delete vm.pending;
+}
 
 export function memoryBytes(vm: SimVm): number {
   return Number(vm.config['memory'] ?? 512) * 1024 * 1024;

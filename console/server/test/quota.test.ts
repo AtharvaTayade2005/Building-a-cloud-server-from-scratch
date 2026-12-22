@@ -75,4 +75,48 @@ describe('limits', () => {
     await bob.create('b');
     expect((await bob.launch('c')).body).toMatchObject({ error: { code: 'NO_VMID_LEFT' } });
   });
+
+  it.each([
+    ['vCPUs', { cores: 2 }],
+    ['memory', { memoryMb: 4096 }],
+  ])('QA3 growing with too little left (%s) is refused and reserves nothing', async (word, limit) => {
+    const stack = await Stack.start();
+    const admin = await stack.admin();
+    const bob = await stack.user(admin, 'bob', limit);
+    const vm = await bob.running('web');
+    await bob.post(`/api/vms/${vm.id}/stop`, { mode: 'force' });
+    await bob.waitState(vm.id, 'stopped');
+    const refused = await bob.post(`/api/vms/${vm.id}/size`, { size: 'large' });
+    expect([refused.status, refused.body.error.code]).toEqual([409, 'QUOTA_EXCEEDED']);
+    expect(refused.body.error.detail).toContain(word);
+    expect((await bob.get('/api/me')).body.usage).toMatchObject({ cores: 1, memoryMb: 2048 });
+    expect((await bob.post(`/api/vms/${vm.id}/size`, { size: 'medium' })).status).toBe(202);
+  });
+
+  it('QA1 two VMs growing at once, room for one: one is accepted', async () => {
+    const stack = await Stack.start({ sim: { otherMs: 100 } });
+    const admin = await stack.admin();
+    const bob = await stack.user(admin, 'bob', { cores: 3 });
+    const ids: string[] = [];
+    for (const name of ['a', 'b']) {
+      const vm = await bob.running(name);
+      await bob.post(`/api/vms/${vm.id}/stop`, { mode: 'force' });
+      await bob.waitState(vm.id, 'stopped');
+      ids.push(vm.id);
+    }
+    const replies = await Promise.all(ids.map((id) => bob.post(`/api/vms/${id}/size`, { size: 'medium' })));
+    expect(replies.map((r) => r.status).sort()).toEqual([202, 409]);
+  });
+
+  it("QA4 an admin changing Bob's VM uses Bob's limit, not their own", async () => {
+    const stack = await Stack.start();
+    const admin = await stack.admin();
+    await stack.raiseLimits(admin);
+    const bob = await stack.user(admin, 'bob', { cores: 1 });
+    const vm = await bob.running('web');
+    await admin.post(`/api/vms/${vm.id}/stop`, { mode: 'force' });
+    await admin.waitState(vm.id, 'stopped');
+    const refused = await admin.post(`/api/vms/${vm.id}/size`, { size: 'medium' });
+    expect([refused.status, refused.body.error.detail]).toEqual([409, 'This needs 2 vCPUs; your limit is 1.']);
+  });
 });

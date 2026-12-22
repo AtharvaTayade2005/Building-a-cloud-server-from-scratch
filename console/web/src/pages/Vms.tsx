@@ -44,7 +44,7 @@ export function Vms() {
                   <td><Link to={`/vms/${vm.id}`}>{vm.name}</Link></td>
                   {all && <td>{vm.owner}</td>}
                   <td>
-                    <StateBadge state={vm.state} />
+                    <StateBadge state={vm.state} paused={vm.paused} />
                     {isActive(vm.job) && vm.job.percent !== null && ` ${Math.floor(vm.job.percent)}%`}
                   </td>
                   <td>{specs(vm)}</td>

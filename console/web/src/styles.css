@@ -103,6 +103,16 @@ a.slot:hover { border-color: var(--petrol); box-shadow: inset 5px 0 0 var(--petr
 a.slot-empty { color: var(--petrol); font-weight: 600; text-decoration: underline; }
 .slot-fill { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--work); }
 
+/* Tabs below a title */
+.tabs { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s5) 0; border-bottom: 1px solid var(--line); }
+.tabs a { padding: var(--s2) var(--s3); color: var(--ink); text-decoration: none; }
+.tabs a:hover { background: var(--surface); }
+.tabs a.active { font-weight: 600; box-shadow: inset 0 -3px 0 var(--petrol); }
+.form { max-width: 40rem; }
+.form .actions { align-items: center; }
+.actions .menu summary { display: inline-flex; list-style: none; }
+.menu > div .hint { max-width: 15rem; }
+
 /* Status lights: always a word next to the light, never colour alone */
 .state { display: inline-flex; align-items: center; gap: var(--s2); white-space: nowrap; font-weight: 600; font-size: var(--text-s); }
 .state::before { content: ''; width: .7rem; height: .7rem; border-radius: 50%; border: 2px solid currentColor; }
@@ -197,6 +207,10 @@ dialog::backdrop { background: var(--shade); }
   .track ol { grid-template-columns: 1fr; }
   .track-line { display: none; }
   .facts { gap: var(--s2) var(--s4); }
+  /* The menu takes its own line and opens downwards in the page, so it can't stick out of the screen. */
+  .actions .menu { flex-basis: 100%; margin-left: 0; }
+  .actions .menu summary { display: flex; }
+  .actions .menu > div { position: static; margin-top: var(--s2); }
 }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation: none !important; transition: none !important; }
