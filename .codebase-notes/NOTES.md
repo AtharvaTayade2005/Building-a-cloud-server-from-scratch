@@ -25,9 +25,10 @@ State: "simulator" = built and tested, but never run against the real Proxmox cl
 
 ## Covered
 - Whole project, overview, and the "launch a VM" journey (2026-12-22)
+- console/server/src/proxmox/guard.ts: whole file explained, not yet line by line (2026-12-22)
 
 ## Next
-- File mode: console/server/src/proxmox/guard.ts (55 lines, the main safety check)
+- File mode: console/server/src/services/access.ts (17 lines, keeps people out of each other's VMs)
 
 ## Words learned
 - hypervisor: software that runs several virtual machines on one real one (here: Proxmox)
@@ -37,3 +38,7 @@ State: "simulator" = built and tested, but never run against the real Proxmox cl
 - polling: asking again every few seconds whether something has changed
 - transaction: several database changes that all happen, or none do
 - simulator: a small fake Proxmox used for testing
+- guard: a check that must pass before anything dangerous is done
+- pool: a named group of VMs in Proxmox; rights can be given for one pool only
+- marker: the line cloud-console:<id> the console writes in a VM's description to recognise it
+- branded type: a TypeScript type that ordinary values don't fit, so skipping a check is a build error
