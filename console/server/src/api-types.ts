@@ -1,0 +1,63 @@
+// What the server sends to the browser. The web app imports these types only (no server code reaches the browser).
+
+export type Role = 'admin' | 'user';
+export type SizeId = 'small' | 'medium' | 'large';
+export type VmState =
+  | 'queued' | 'creating' | 'running' | 'stopped' | 'deleting'
+  | 'deleted' | 'create_failed' | 'cleanup_failed' | 'delete_failed';
+export type JobKind = 'create' | 'start' | 'stop' | 'delete';
+export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+export type AuditResult = 'ok' | 'denied' | 'failed';
+
+export interface Limits { vms: number; cores: number; memoryMb: number; diskGb: number }
+export interface ErrorInfo { code: string; message: string; detail?: string }
+export interface ApiErrorBody { error: ErrorInfo }
+
+export interface Me { username: string; role: Role; mustChangePassword: boolean; limits: Limits; usage: Limits }
+
+export interface Job {
+  kind: JobKind; status: JobStatus; step: string; stepLabel: string;
+  percent: number | null; queuePosition: number | null;
+  failedStep: string | null; error: ErrorInfo | null;
+}
+
+export interface Vm {
+  id: string; name: string; owner: string; isMine: boolean; templateName: string;
+  size: SizeId; cores: number; memoryMb: number; diskGb: number;
+  state: VmState; error: ErrorInfo | null; createdAt: number;
+  /** Active job, or the latest one if it failed. Otherwise null. */
+  job: Job | null;
+  /** Proxmox VM ID. Present only in answers to an admin. */
+  proxmoxId?: number;
+}
+
+export interface Audit {
+  id: number; at: number; actor: string | null; action: string;
+  targetType: string | null; target: string | null;
+  result: AuditResult; address: string | null; detail: string | null;
+}
+export interface Items<T> { items: T[] }
+
+export interface SizeOption { id: SizeId; cores: number; memoryMb: number; diskGb: number }
+export interface TemplateOption { id: number; name: string; minDiskGb: number }
+export interface Options {
+  sizes: SizeOption[]; templates: TemplateOption[];
+  createsRunning: number; createsQueued: number; proxmoxReachable: boolean;
+}
+
+export interface LaunchInput {
+  name: string; templateId: number; size: SizeId;
+  ciUser: string; password?: string; sshKeys?: string;
+}
+export interface ConsoleTicket { ticket: string; expiresInSeconds: number }
+
+export interface AdminUser {
+  id: number; username: string; role: Role; disabled: boolean; mustChangePassword: boolean;
+  limits: Limits; usage: Limits; createdAt: number;
+}
+export interface CreatedUser { user: AdminUser; temporaryPassword: string }
+export interface AdminTemplate {
+  vmid: number; name: string; approved: boolean; problems: string[];
+  minDiskGb: number | null; seenInProxmox: boolean;
+}
+export interface AdminStatus { proxmoxReachable: boolean; lastContactAt: number | null; needsAttention: Vm[] }

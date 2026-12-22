@@ -1,0 +1,22 @@
+{
+  "name": "cloud-console",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "workspaces": ["server", "sim", "web"],
+  "scripts": {
+    "build": "npm run build -w sim && npm run build -w server && npm run build -w web",
+    "typecheck": "npm run typecheck --workspaces",
+    "test:server": "npm test -w server",
+    "test:sim": "npm test -w sim",
+    "test:web": "npm test -w web",
+    "test:e2e": "node e2e/run.mjs",
+    "check:secrets": "node scripts/check-secrets.mjs",
+    "check:bundle": "node scripts/check-bundle.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
+  }
+}
