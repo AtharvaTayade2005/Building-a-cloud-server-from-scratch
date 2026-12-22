@@ -72,7 +72,7 @@ Do these with **one test VM**, before any user gets an account. Write the result
 | 16 | With the guest agent in the template, open the Details tab | The VM's address | The template has not been tried with the agent |
 | 17 | Open Monitoring and Activity | Graphs and the task list | That `VM.Audit` is enough for the graphs is an assumption |
 | 18 | Add a disk, grow it, remove it | Each works; `rbd ls vmpool` shows no left-over disk. Say whether it happened while the VM ran | Plugging disks into a running VM was not tried |
-| 19 | Take a snapshot, change the size, roll back | The VM is off, has the current size, one card on `labnet` | Rollback time on slow Ceph, and Proxmox's lock and error texts |
+| 19 | Take a snapshot, change the size, roll back. While it runs, `qm config <id>` on the node | It shows `lock: rollback` until the end; if not, stop using rollback and report it. Afterwards the VM is off, has the current size, one card on `labnet` | Rollback time on slow Ceph, and Proxmox's lock and error texts |
 | 20 | Save a security group, then look at the VM's Firewall in Proxmox | Exactly your rules; `firewall=1` on the card; `labnet` still isolates VMs | Whether the flag changes anything on the VNet, and whether it applies to a running VM |
 | 21 | Only if the admin has switched the cluster firewall on: connect to an allowed and a blocked port | One works, one does not | Rules were never run |
 | 22 | Make a backup, look at it in the storage, restore it, delete it | Marked protected; restore keeps the size; delete removes the file | That this token may create, unprotect and delete a protected backup; what `notes` comes back as |
