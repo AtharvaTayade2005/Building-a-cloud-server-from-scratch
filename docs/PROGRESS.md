@@ -439,3 +439,15 @@ Powered on by the author from pve3's BMC web page (`Host Online` afterwards). Ch
 | `ceph -s` | `HEALTH_OK`; 3 monitors in quorum; 3 OSDs up and in; 97 PGs `active+clean`; MGR pve4 active; MDS 1 up, 2 standby | Yes |
 
 Ceph ran on two copies from about 12:21 until pve3 rejoined at about 12:45. pve3's OSD rejoined by itself.
+
+### Step 4.2, pre-checks before the third copy attempt. 22 Dec 2026. **Passed**
+
+| Check (pve1, read-only) | Result |
+|-------------------------|--------|
+| `ping` to pve3 (repeated) | 0% loss |
+| `ha-manager status` | quorum OK; master pve4; `service vm:101 (pve1, stopped)` |
+| `ls /etc/pve/nodes/*/qemu-server/` | only `101.conf`, now under **pve1**; no `9000.conf` |
+| `rbd ls vmpool` | only `vm-101-disk-0`; nothing left over from the failed attempts |
+
+VM 101 was on pve3 before the shutdown. HA most likely moved it to pve1 when pve3 went down.
+So the copy has to run on pve1.
