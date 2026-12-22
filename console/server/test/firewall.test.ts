@@ -68,7 +68,7 @@ describe('security groups', () => {
     const bad = [
       [rule('22', { source: '+dc/x' })], [rule('22', { source: 'dc/x' })], [rule('22', { source: '192.168.0.0/33' })], [rule('22', { source: '::1' })],
       // Host bits: Proxmox refuses these.
-      [rule('22', { source: '192.168.1.5/24' })], [rule('22', { source: '10.0.0.1/8' })],
+      [rule('22', { source: '192.168.1.5/24' })], [rule('22', { source: '172.16.0.1/12' })],
       [rule('0')], [rule('9-1')], [rule('65536')], [rule('22,80')], [{ ...PING, ports: '1' }], Array.from({ length: 21 }, () => SSH),
     ];
     for (const list of bad) {

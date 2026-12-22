@@ -139,6 +139,27 @@ After that first login, delete the file `admin_password` and remove the `BOOTSTR
 
 It uses plain `http`. That is acceptable only because the traffic never leaves the laptop. The connection from the laptop to Proxmox is `https`.
 
+### Updating the console on the laptop
+
+**Why:** a new version may change the database's layout and need more rights. Check it can talk to Proxmox before it starts.
+
+1. Stop the console (Ctrl+C in its window). VMs keep running.
+2. Copy the folder `cloud-console` somewhere private. It holds the database and the secrets.
+3. Get the new version and build it:
+
+   ```powershell
+   cd <REPOSITORY_FOLDER>
+   git pull
+   cd console
+   npm.cmd ci --ignore-scripts
+   npm.cmd run build
+   ```
+
+   Expected: no line with `error`.
+4. If the new version needs more rights, add them first: [install.md, "Upgrading from version 1"](install.md#upgrading-from-version-1).
+5. Run the preflight check of step 6. Expected: `Result: 0 problems`. It does not open the database.
+6. Start it (step 7).
+
 ## 8. What works now, and what waits
 
 | Works now | Waits until a template exists (which needs the 1 Gbit/s fix) |

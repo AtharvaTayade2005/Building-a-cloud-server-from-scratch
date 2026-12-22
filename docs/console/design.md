@@ -145,10 +145,13 @@ Every change goes through the same path: ownership check, state and limit check 
 the guard, then Proxmox.
 
 - **Never twice:** if the reply to a reboot or reset is lost, the console does not send it again; the job ends with
-  "cannot tell". Other changes can safely be repeated, and the console first looks whether the result is already there.
+  "cannot tell". Other changes can safely be repeated, and the console first looks whether the result is already there. For a
+  backup, restore or rollback it also looks in Proxmox's task list for its own task, and follows that one: a backup can wait
+  hours for the nightly job with nothing else to show for it.
 - **Every start and reboot checks** both the settings in force and those waiting for the next start: every network card on
-  `VM_NETWORK`, and no more processors or memory than the console gave the VM.
+  `VM_NETWORK`, and no more processors or memory than the console gave the VM. A saved security group is applied first.
 - **Change size** needs a stopped VM. The larger of old and new is reserved until the console has read what the VM really has.
+  Reading it can only confirm or lower what was reserved, and counts the settings in force and the waiting ones.
 - **Notes and tags** stay in the console's database, so they can't break or fake the marker in the Proxmox description.
 - **Live data** is read only after the guard. What the guest agent reports is filtered to real, non-local IP addresses.
   Proxmox's task list is limited to tasks since the VM was made (numbers are reused), and server names, accounts and
@@ -165,9 +168,10 @@ the guard, then Proxmox.
   connections are allowed. Sources are IPv4 addresses or blocks only, never names of Proxmox address sets.
 - **Backups** are recognised only by a random ID in their notes, because VM numbers are reused. They are marked
   "protected" so a pruning job keeps them. **Restore** overwrites a stopped VM of the same owner and then applies the current
-  settings. If it stops half way, the VM is marked "Needs an admin" and cannot be started. **Deleting a VM** removes its
+  settings. A restore that began and failed leaves the VM marked "Needs an admin", and it cannot be started. Restores and
+  rollbacks have no time limit. **Deleting a VM** removes its
   backups first, because the right to remove them disappears with the VM. If the VM is already gone, the files are listed
-  in the activity log for an admin.
+  in the activity log for an admin. An admin can also delete a VM and leave its backups, when they cannot be removed.
 - Every snapshot and backup is looked up by its ID **and** its VM, so one user cannot name another's.
 - Snapshots and backups are limited to 30 requests per user per hour.
 

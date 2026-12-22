@@ -54,9 +54,9 @@ firewall is off, your rules are saved but block nothing yet.
 
 | | Snapshot | Backup |
 |---|---|---|
-| What it is | A mark of what the disks hold now | A full copy kept apart |
+| What it is | A mark of what the disks hold now | A full copy of the disks |
 | Speed | Quick | Slow |
-| Use it | Before trying something risky | To keep something you can't lose |
+| Use it | Before trying something risky | To go back after something broke the VM |
 | Going back | **Roll back** (VM shut down) | **Restore** (VM shut down, no snapshots) |
 
 Going back throws away everything written since. Both ask you to type the VM's name. The VM keeps its current size and
@@ -74,6 +74,7 @@ Each user has a number of VM slots, snapshots and backups, and an amount of proc
 ## Good to know
 
 - VMs are on an isolated lab network. For now they have no internet and may have no network address.
-- Even with backups, keep copies of important work elsewhere: they may sit on the same servers.
+- Keep copies of important work outside the VM. Backups here may sit on the same physical disks as the VM, and deleting the VM
+  deletes them.
 - Admins can stop or delete your VM but can't open its screen here. They do run the servers, though, so don't store anything very private.
 - Everything you do is written to an activity log.

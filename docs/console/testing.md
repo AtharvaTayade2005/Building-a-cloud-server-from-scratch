@@ -36,11 +36,11 @@ npm run check:bundle    # no token names or outside links in the browser files
 | The laptop setup script writes settings the console accepts, and refuses git folders and non-empty folders | `setup-local` |
 | A version 1 database upgrades with no lost row, keeps a copy, and a half-done upgrade changes nothing | `migration` |
 | Reboot and reset are never sent twice; pause, size and start at boot survive lost replies; a VM with too much or the wrong network isn't started | `vm-actions` |
-| Addresses from the guest are filtered; a VM with a reused number shows no old tasks; task texts name no server or account | `live` |
+| Addresses from the guest are filtered; a VM with a reused number shows no old tasks or graphs; task texts name no server or account | `live` |
 | Saved keys are private to their owner | `keys` |
 | Disks and snapshots respect limits; a rollback never leaves a VM on another network or above its owner's limits | `disks`, `snapshots`, `quota` |
-| A security group ends as exactly the saved list, also after lost replies and restarts | `firewall` |
-| Backups are found by the console's ID; only its own are removed; a half restore keeps the VM from starting; VM 101's backup is never touched | `backups`, `ownership` |
+| A security group ends as exactly the saved list, also after lost replies and restarts, and is applied before a start or reboot | `firewall` |
+| Backups are found by the console's ID; only its own are removed; a restore that began and failed keeps the VM from starting; a restore is never stopped by a time limit; VM 101's backup is never touched | `backups`, `ownership` |
 | The Cluster page shows what the token may read and never an address; with version 1 rights the old features still work | `cluster` |
 
 The pretend Proxmox has its own tests in `console/sim/test`.
@@ -71,7 +71,6 @@ Do these with **one test VM**, before any user gets an account. Write the result
 | 15 | Turn start at boot on, then look at the VM's options | "Start at boot: Yes" | |
 | 16 | With the guest agent in the template, open the Details tab | The VM's address | The template has not been tried with the agent |
 | 17 | Open Monitoring and Activity | Graphs and the task list | That `VM.Audit` is enough for the graphs is an assumption |
-
 | 18 | Add a disk, grow it, remove it | Each works; `rbd ls vmpool` shows no left-over disk. Say whether it happened while the VM ran | Plugging disks into a running VM was not tried |
 | 19 | Take a snapshot, change the size, roll back | The VM is off, has the current size, one card on `labnet` | Rollback time on slow Ceph, and Proxmox's lock and error texts |
 | 20 | Save a security group, then look at the VM's Firewall in Proxmox | Exactly your rules; `firewall=1` on the card; `labnet` still isolates VMs | Whether the flag changes anything on the VNet, and whether it applies to a running VM |
@@ -79,6 +78,12 @@ Do these with **one test VM**, before any user gets an account. Write the result
 | 22 | Make a backup, look at it in the storage, restore it, delete it | Marked protected; restore keeps the size; delete removes the file | That this token may create, unprotect and delete a protected backup; what `notes` comes back as |
 | 23 | Let the nightly backup job run once | The console's backups are still there | Whether its pruning leaves protected backups alone |
 | 24 | With `Sys.Audit`, open the Cluster page | Nodes, storage, Ceph health | That `Sys.Audit` on `/` without propagation is enough for Ceph and the firewall switch |
+
+| 25 | Press Reboot and watch the page until it says Running | It never stays on "Stopped" | That Proxmox's reboot task ends with the guest off and starts it afterwards was read from source |
+| 26 | Back up a VM while the nightly job runs, then look at the node's task list | One `vzdump` task, not several | How long a waiting task looks, and that the token can list its own tasks without `Sys.Audit` |
+| 27 | Remove a large disk and time it | The limit is released only once `rbd ls vmpool` no longer shows it | How Proxmox shows a removal that is still running |
+| 28 | Save a security group with a rule from a block such as 192.168.0.0/16, look at the card's line with `qm config` | `firewall=1` somewhere in `net0`, and the page shows no warning | The order in which Proxmox prints the line, and how it reports the firewall options |
+| 29 | A few hours after launching, open Monitoring on a VM with a reused number | Nothing from before the VM was made | Whether Proxmox's graph times mark the start or the end of each step |
 
 Do not test what a failed restore leaves behind on purpose; if one ever fails, write down what Proxmox shows.
 

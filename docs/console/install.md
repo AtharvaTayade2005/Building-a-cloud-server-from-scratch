@@ -97,8 +97,18 @@ Expected: no output. Then add the line `PVE_BACKUP_STORAGE=<BACKUP_STORAGE>` to 
 `console.env` on the laptop) and start the console again. In Proxmox, Datacenter > Storage shows whether the storage accepts
 "VZDump backup file". The console keeps at most 5 backups per VM, and each user has a limit (2 unless changed).
 
-Know the cost: every backup is a full copy, backups on a Ceph file system share the same disks as the VMs, and a slow
-network makes each one long.
+Know the cost: every backup is a full copy and a slow network makes each one long.
+
+**What these backups are good for:** going back after someone broke a VM. They are **not** protection against failing hardware:
+a backup on a Ceph file system (`cephfs`) sits on the same physical disks as the VMs, and deleting a VM deletes its backups.
+Real protection needs a **separate storage** on other disks, ideally another machine. **Ask the data centre admin** for one.
+
+The storage must keep ordinary `vzdump` files. A **Proxmox Backup Server** does not work with the console yet; preflight fails
+if `PVE_BACKUP_STORAGE` names one.
+
+A backup waits while the nightly job runs. One that takes longer than `BACKUP_TIMEOUT_MINUTES` (720, so 12 hours) is
+stopped. A restore or a rollback is never stopped, however long it takes, because stopping it half way would destroy the VM's
+disks.
 
 ### Cluster page (optional)
 
@@ -125,8 +135,15 @@ pveum role modify ConsoleVM --privs "VM.Snapshot VM.GuestAgent.Audit" --append 1
 ```
 
 Expected: no output, and `pveum role list` shows both new rights in `ConsoleVM`. For backups also append `VM.Backup` the
-same way and do "Backups" above. Then update the program (section 7) and run the preflight check of step 5 with the new image:
-it is the command `node server/dist/preflight.js` run inside the container, and it changes nothing.
+same way and do "Backups" above. Then, **in this order**, so that nothing touches the database before the new version is known
+to work:
+
+1. The rights (above).
+2. Back up the console's data (section 7). The old version keeps running afterwards.
+3. Build and load the new image (step 3). Loading it changes nothing.
+4. Run the preflight check of step 5 **with the new image**. It only reads, from Proxmox, and does not open the database.
+   Stop here if it says `FAIL`.
+5. Replace the container: `sudo podman rm -f cloud-console`, then the `podman run -d` command of step 5 with the new version.
 
 On its first start the new version copies the database to `console.db.v1-<number>.bak` in the same folder, before changing
 anything. If it cannot make the copy, it stops and changes nothing. To go back to the old version: stop the console, move
@@ -307,7 +324,7 @@ Copy the archive off the machine. Keep `app_secret` too, but somewhere else.
 **A failed task left a lock** (`qm config <id>` shows a `lock:` line and nothing is running for that VM): look at the VM in
 Proxmox first. Only then `qm unlock <id>`. Never for VM 101.
 
-**Update:** back up, load the new image, `sudo podman rm -f cloud-console`, and run step 5 with the new version. To go back, use the old version and the backup.
+**Update:** back up, load the new image, run the preflight check with it (step 5), then `sudo podman rm -f cloud-console` and start the new version (step 5). To go back, use the old version and the backup.
 
 **Replace the token** (if it may have leaked). Stop the console first; otherwise a VM being copied at that moment fails, because its token stops working:
 
@@ -340,8 +357,10 @@ Until then the Security tab says that the rules are saved but not active.
 | A VM stays "busy" for hours with no progress | An internal error stopped its job | `sudo podman restart cloud-console`; it picks the job up again |
 | "Deletion failed" for a VM that is already gone | Someone removed it in Proxmox, and another VM now has its number | Safe but permanent in v1: the console won't touch a VM it can't identify. The entry keeps counting towards that user's limits, so raise them by one VM |
 | "The console cannot tell whether this happened" | The console lost touch right after asking for a reboot or reset, and won't ask twice | Look at the VM; press the button again if it didn't happen |
+| "The VM's firewall in Proxmox does not match this security group" | A rollback, restore or save did not finish writing it | Press "Save security group". The console also applies it before Start and Reboot, and refuses to start if it can't. It cannot do that when Proxmox starts the VM itself (start at boot) |
 | "The VM's processors or memory differ" | Someone gave it more in Proxmox | Shut it down and choose "Change size" |
-| "Restoring failed" and the VM "Needs an admin" | A restore stopped half way; its disks may be incomplete | Do not start it. Look at the VM in Proxmox. If nothing is running for it and `qm config <id>` shows a lock, `qm unlock <id>` (never 101), then delete it in the console or restore it in Proxmox |
-| The activity log says "Backups left in storage" | A VM was removed in Proxmox first, so the console had no right left to delete its backups | An admin removes the listed files under the storage's Backups in Proxmox, after checking the VM number |
+| "Restoring failed" and the VM "Needs an admin" | A restore began and failed. Proxmox removes the old disks early, so they may be missing or incomplete, even if `qm config` still lists them | Do not start it. First make sure no task is running for that VM. If `qm config <id>` then shows a lock, `qm unlock <id>` (never 101). Either restore it **in Proxmox** from one of its backups, or remove the VM in Proxmox and then press Delete in the console. Don't press Delete while the VM still exists: it removes its good backups first, and is refused if the console no longer recognises the VM |
+| Delete fails because of backups (the right on the backup storage was withdrawn, or the storage was removed) | The console removes a VM's backups before the VM and no longer can | An **administrator** presses Delete again and ticks "Leave its backups in storage". The files are listed in the activity log as "Backups left in storage"; remove them in Proxmox. By hand instead: give the right or storage back and press Delete |
+| The activity log says "Backups left in storage" | A VM was removed in Proxmox first, or an administrator deleted it and left the backups | An admin removes the listed files under the storage's Backups in Proxmox, after checking the VM number |
 | "Not allowed to do this" | The token is missing a right | Run the preflight check |
 | VM has no network address | `labnet` has no DHCP server | Expected for now. The VM screen still works |
