@@ -16,13 +16,14 @@ import { History } from './vm/History.tsx';
 import { Monitoring } from './vm/Monitoring.tsx';
 import { Tasks } from './vm/Tasks.tsx';
 import { Overview } from './vm/Overview.tsx';
+import { Security } from './vm/Security.tsx';
 import { Snapshots } from './vm/Snapshots.tsx';
 import { Storage } from './vm/Storage.tsx';
 import { NotFound } from './NotFound.tsx';
 
 type Dialog = 'shutdown' | 'force' | 'delete' | 'reboot' | 'reset' | 'pause' | 'size' | 'boot' | null;
 
-const TABS = ['monitoring', 'storage', 'snapshots', 'activity'];
+const TABS = ['monitoring', 'storage', 'security', 'snapshots', 'activity'];
 
 export function VmDetails() {
   const { id = '', tab } = useParams();
@@ -111,12 +112,14 @@ export function VmDetails() {
         { to: `/vms/${vm.id}`, label: 'Details' },
         { to: `/vms/${vm.id}/monitoring`, label: 'Monitoring' },
         { to: `/vms/${vm.id}/storage`, label: 'Storage' },
+        { to: `/vms/${vm.id}/security`, label: 'Security' },
         { to: `/vms/${vm.id}/snapshots`, label: 'Snapshots' },
         { to: `/vms/${vm.id}/activity`, label: 'Activity' },
       ]} />
       {tab === undefined && <Overview key={vm.id} vm={vm} onChange={reload} />}
       {tab === 'monitoring' && (exists ? <Monitoring vm={vm} /> : <p>There is nothing to show until the VM exists.</p>)}
       {tab === 'storage' && (exists ? <Storage key={vm.id} vm={vm} busy={busy} act={act} /> : <p>There is nothing to show until the VM exists.</p>)}
+      {tab === 'security' && (exists ? <Security key={vm.id} vm={vm} busy={busy} act={act} /> : <p>There is nothing to show until the VM exists.</p>)}
       {tab === 'snapshots' && (exists ? <Snapshots key={vm.id} vm={vm} busy={busy} act={act} /> : <p>There is nothing to show until the VM exists.</p>)}
       {tab === 'activity' && <History id={vm.id} busy={busy} />}
       {tab === 'activity' && exists && <Tasks id={vm.id} busy={busy} />}

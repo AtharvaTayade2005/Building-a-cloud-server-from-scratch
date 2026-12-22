@@ -63,6 +63,11 @@ export function bootDisks(c: VmConfig): string[] {
   return named.length > 0 ? named : c['bootdisk'] ? [String(c['bootdisk'])] : [];
 }
 
+/** The card's line with its firewall switched on; the MAC address and every other setting stay. */
+export function withFirewall(net: string): string {
+  return [...net.split(',').filter((part) => !part.startsWith('firewall=')), 'firewall=1'].join(',');
+}
+
 /** Memory in MB. Proxmox writes "2048" or "current=2048"; 512 is its default. */
 export function memoryMb(c: VmConfig): number {
   const m = /^(?:current=)?(\d+)(?:,|$)/.exec(String(c['memory'] ?? 512));

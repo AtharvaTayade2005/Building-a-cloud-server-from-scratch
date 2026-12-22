@@ -22,6 +22,7 @@ export const ACTION_LABEL: Record<string, string> = {
   'vm.snapshot_create': 'Take snapshot',
   'vm.snapshot_delete': 'Delete snapshot',
   'vm.rollback': 'Roll back to snapshot',
+  'vm.firewall': 'Change security group',
   'vm.notes': 'Edit notes and tags',
   'key.create': 'Save SSH key',
   'key.delete': 'Remove SSH key',
@@ -44,7 +45,7 @@ export function describeTarget(a: Audit): { on: string; note: string } {
 
 const JOB_ACTIONS = new Set([
   'vm.create', 'vm.start', 'vm.stop', 'vm.delete', 'vm.reboot', 'vm.reset', 'vm.pause', 'vm.resume', 'vm.change_size', 'vm.start_at_boot',
-  'vm.disk_add', 'vm.disk_grow', 'vm.disk_remove', 'vm.snapshot_create', 'vm.snapshot_delete', 'vm.rollback',
+  'vm.disk_add', 'vm.disk_grow', 'vm.disk_remove', 'vm.snapshot_create', 'vm.snapshot_delete', 'vm.rollback', 'vm.firewall',
 ]);
 
 /** Work on a VM is logged twice: when someone asks for it, and when it ends. Only the second means it happened. */

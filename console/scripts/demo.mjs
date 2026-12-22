@@ -81,7 +81,7 @@ const freePort = () =>
 
 const tokenFile = join(dir, 'token');
 const sim = await start(
-  [simCli, '--port', '0', '--control-port', '0', '--token-file', tokenFile, '--clone-ms', values['clone-ms'], '--status-lag-ms', values['status-lag-ms']],
+  [simCli, '--port', '0', '--control-port', '0', '--token-file', tokenFile, '--clone-ms', values['clone-ms'], '--status-lag-ms', values['status-lag-ms'], '--audit'],
   process.env,
   (line) => (line.startsWith('{') ? JSON.parse(line) : null),
 );

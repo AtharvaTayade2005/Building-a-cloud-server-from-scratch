@@ -16,6 +16,7 @@ export interface SimVm {
   /** Settings changed while running that apply at the next start or restart. */
   pending?: Record<string, string | number>;
   snapshots?: { name: string; config: Record<string, string | number>; time: number }[];
+  firewall?: SimFirewall;
   /** When it was last started, for the uptime. */
   startedAt?: number;
   /** What the guest agent answers. `addresses` replaces the normal ones and may hold anything. */
@@ -38,7 +39,15 @@ export interface SimStorage {
   total: number;
 }
 
+export interface SimFirewall {
+  options: Record<string, string | number>;
+  /** The first rule wins; a new one is put here first. */
+  rules: Record<string, string | number>[];
+}
+
 export interface SimState {
+  /** The switch in Datacenter > Firewall. Off, as on a new cluster. */
+  clusterFirewall: boolean;
   version: string;
   nodes: Map<string, { online: boolean }>;
   vms: Map<number, SimVm>;
@@ -105,6 +114,7 @@ export function initialState(audit = false): SimState {
   ];
   return {
     version: '9.3.1',
+    clusterFirewall: false,
     nodes: new Map(['pve1', 'pve3', 'pve4'].map((n) => [n, { online: true }])),
     vms: new Map(vms.map((v) => [v.vmid, v])),
     acl: initialAcl(audit),

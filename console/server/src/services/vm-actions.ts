@@ -10,6 +10,7 @@ import { getUser, type UserRow } from '../db/users.js';
 import { getVm, setVmState, type VmRow } from '../db/vms.js';
 import { AppError, type JobStep } from '../errors.js';
 import { extraDisks, MAX_EXTRA_DISKS } from '../jobs/disks.js';
+import type { SecurityGroup } from '../jobs/firewall.js';
 import { attachedDisks } from '../proxmox/parse.js';
 import type { VmConfig } from '../proxmox/types.js';
 import { RateLimiter } from '../security/rate-limit.js';
@@ -203,6 +204,14 @@ export class VmActions {
       step: 'apply_config',
       allowed: settled,
       options: { onboot: enabled },
+    });
+  }
+
+  /** Saves what is wanted in the same transaction as the job; the job makes Proxmox match. */
+  setFirewall(user: UserRow, vm: VmRow, group: SecurityGroup, address: string): JobRow {
+    return this.submit(user, vm, address, {
+      kind: 'firewall', step: 'firewall', allowed: settled,
+      reserve: (v) => void this.ctx.db.prepare('UPDATE vms SET firewall = ? WHERE id = ?').run(JSON.stringify(group), v.id),
     });
   }
 

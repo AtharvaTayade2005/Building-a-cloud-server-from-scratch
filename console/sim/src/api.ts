@@ -11,6 +11,7 @@ import { ApiError, badParam } from './errors.js';
 import { agentInterfaces, isTimeframe, rrdData, usageOf } from './features.js';
 import { allocate, DISK_KEY, removeKey, replaceDisk } from './disks.js';
 import { snapshotRoute } from './snapshots.js';
+import { firewallRoute } from './firewall.js';
 import { serveRfb } from './rfb.js';
 import { applyPending, BRIDGES, GIB, listedStatus, memoryBytes, POOL, setStatus, STORAGE, TEMPLATE_POOL, type SimState, type SimVm } from './state.js';
 import type { TaskPlan, TaskRunner } from './tasks.js';
@@ -240,8 +241,8 @@ export function createApi(deps: ApiDeps) {
     for (const key of removed) removeKey(vm, key, force);
     for (const [key, sizeGb] of added) replaceDisk(vm, key, allocate(vm, STORAGE, sizeGb));
     for (const [key, value] of Object.entries(updates)) {
-      // Hardware changes to a running VM wait for its next start.
-      const waits = vm.status === 'running' && /^(cores|sockets|memory|net\d+)$/.test(key);
+      // CPU and memory changes to a running VM wait for its next start. Disks and network cards are plugged in at once.
+      const waits = vm.status === 'running' && /^(cores|sockets|memory)$/.test(key);
       if (waits) vm.pending = { ...vm.pending, [key]: value };
       else {
         vm.config[key] = value;
@@ -399,6 +400,10 @@ export function createApi(deps: ApiDeps) {
     if (method === 'GET' && path === '/nodes') {
       return [...state.nodes].map(([node, n]) => ({ node, status: n.online ? 'online' : 'offline' }));
     }
+    if (method === 'GET' && path === '/cluster/firewall/options') {
+      requirePriv('/', 'Sys.Audit');
+      return state.clusterFirewall ? { enable: 1 } : {};
+    }
     if (method === 'GET' && path === '/cluster/nextid') {
       const vmid = Number(params.get('vmid'));
       if (state.vms.has(vmid)) throw badParam('vmid', `VM ${vmid} already exists`);
@@ -476,8 +481,10 @@ export function createApi(deps: ApiDeps) {
         if (vm.agent?.down) throw new ApiError(500, 'QEMU guest agent is not running');
         return agentInterfaces(vm);
       }
-      const snapshot = snapshotRoute({ state, vm, method, sub, params, requirePriv, startTask, otherMs: deps.otherMs, vmChanged });
-      if (snapshot !== undefined) return snapshot;
+      const vmCall = { state, vm, method, sub, params, requirePriv, startTask, otherMs: deps.otherMs, vmChanged };
+      const snapshot = snapshotRoute(vmCall);
+      const answer = snapshot === undefined ? firewallRoute(vmCall) : snapshot;
+      if (answer !== undefined) return answer;
       if (method === 'PUT' && sub === '/config') return setConfig(vm, params);
       if (method === 'PUT' && sub === '/resize') return resize(vm, params);
       if (method === 'POST' && sub === '/clone') return clone(node, vm, params);
@@ -551,7 +558,7 @@ export function createApi(deps: ApiDeps) {
       const lost = isClone && injections.take('clone_reply_lost_started', { vmid: newid }) !== undefined;
       const data = route(call);
       if (lost || (call.method !== 'GET' && injections.take('reply_lost', { path: call.path, vmid }))) throw new DropConnection();
-      const slow = injections.take('slow', { path: call.path, vmid });
+      const slow = injections.take('slow', { path: call.path, vmid, method: call.method });
       if (slow) await delay(slow.ms ?? 1000);
       reply(200, 'OK', { data });
     } catch (err) {

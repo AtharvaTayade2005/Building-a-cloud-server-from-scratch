@@ -60,6 +60,9 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .link { min-height: 0; padding: 0; border: 0; background: none; color: var(--petrol); text-decoration: underline; }
 .link:hover:not(:disabled) { box-shadow: none; }
 .actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.check { display: flex; align-items: flex-start; gap: var(--s3); margin: var(--s4) 0; font-weight: 600; }
+.check input { width: 1.1rem; height: 1.1rem; margin-top: var(--s1); accent-color: var(--petrol); flex: none; }
+.save-row { align-items: center; margin-top: var(--s4); }
 .actions-end { justify-content: flex-end; margin-top: var(--s4); }
 input:not([type='radio'], [type='checkbox']), select, textarea { width: 100%; min-height: 2.5rem; padding: var(--s2) var(--s3); border: 1px solid var(--control); border-radius: var(--radius); background: var(--surface); }
 input[aria-invalid] { border-color: var(--bad); }

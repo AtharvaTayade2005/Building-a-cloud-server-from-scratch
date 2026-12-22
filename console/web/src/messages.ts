@@ -62,6 +62,7 @@ export const NEXT_STEP: Record<string, string> = {
   DISK_FAILED: 'Try again; if it repeats, tell an admin.',
   SNAPSHOT_FAILED: 'Try again; if it repeats, tell an admin.',
   ROLLBACK_FAILED: 'Try again before starting the VM; if it repeats, tell an admin.',
+  FIREWALL_FAILED: 'Save it again; if it repeats, tell an admin.',
   NOT_FOUND_IN_PROXMOX: 'It may have been removed directly in Proxmox. Ask an admin.',
 };
 
@@ -96,5 +97,5 @@ export const JOB_LABEL: Record<JobKind, string> = {
   reboot: 'Rebooting', reset: 'Resetting', pause: 'Pausing', resume: 'Resuming',
   change_size: 'Changing size', start_at_boot: 'Changing start at boot',
   disk_add: 'Adding a disk', disk_grow: 'Growing a disk', disk_remove: 'Removing a disk',
-  snapshot_create: 'Taking a snapshot', snapshot_delete: 'Deleting a snapshot', rollback: 'Rolling back',
+  snapshot_create: 'Taking a snapshot', snapshot_delete: 'Deleting a snapshot', rollback: 'Rolling back', firewall: 'Applying the security group',
 };

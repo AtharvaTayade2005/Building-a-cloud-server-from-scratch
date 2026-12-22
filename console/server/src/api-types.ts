@@ -7,7 +7,7 @@ export type VmState =
   | 'deleted' | 'create_failed' | 'cleanup_failed' | 'delete_failed';
 export type JobKind =
   | 'create' | 'start' | 'stop' | 'delete' | 'reboot' | 'reset' | 'pause' | 'resume' | 'change_size' | 'start_at_boot'
-  | 'disk_add' | 'disk_grow' | 'disk_remove' | 'snapshot_create' | 'snapshot_delete' | 'rollback';
+  | 'disk_add' | 'disk_grow' | 'disk_remove' | 'snapshot_create' | 'snapshot_delete' | 'rollback' | 'firewall';
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 export type AuditResult = 'ok' | 'denied' | 'failed';
 
@@ -73,6 +73,10 @@ export type MetricRange = 'hour' | 'day' | 'week' | 'month';
 export interface VmTask { type: string; startedAt: number; endedAt: number | null; result: 'running' | 'ok' | 'failed'; detail: string | null }
 /** "working": being made or removed. "unknown": the console cannot tell whether it is complete. */
 export interface Snapshot { id: string; label: string; createdAt: number; diskGb: number; state: 'working' | 'ready' | 'unknown' }
+/** An inbound rule. `ports` is "22" or "8000-8100", null for all; `source` is an address or address/bits, null for anywhere. */
+export interface FirewallRule { protocol: 'tcp' | 'udp' | 'icmp'; ports: string | null; source: string | null; comment: string }
+/** `clusterFirewall`: whether rules take effect at all; null when the console cannot tell. */
+export interface Firewall { enabled: boolean; rules: FirewallRule[]; clusterFirewall: boolean | null }
 export interface ConsoleTicket { ticket: string; expiresInSeconds: number }
 
 export interface AdminUser {

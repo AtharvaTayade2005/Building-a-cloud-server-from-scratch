@@ -1,10 +1,14 @@
 // The further things that can be done with one VM. Every route gets the VM from loadVmFor, which checks ownership.
+import { isIPv4 } from 'node:net';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import type { Firewall } from '../api-types.js';
 import type { UserRow } from '../db/users.js';
 import { listSnapshotRows, snapshotDto } from '../db/snapshots.js';
 import { getVm, type VmRow } from '../db/vms.js';
 import { AppError } from '../errors.js';
+import { securityGroupOf } from '../jobs/firewall.js';
+import { PveError, PveUnreachable } from '../proxmox/client.js';
 import { loadVmFor, type Need } from '../services/access.js';
 import { liveOf, metricsOf, tasksOf } from '../services/vm-live.js';
 import { empty, parse, route, type RouteDeps } from './route.js';
@@ -24,6 +28,33 @@ const addDiskBody = z.strictObject({ sizeGb: z.number().int().min(1).max(1000) }
 const growBody = z.strictObject({ sizeGb: z.number().int().min(1).max(10_000) });
 const labelBody = z.strictObject({ label: z.string().trim().regex(/^[^\p{C}]{1,60}$/u) });
 const confirmBody = z.strictObject({ confirmName: z.string().max(64) });
+
+const MAX_RULES = 20;
+const ports = z
+  .string()
+  .regex(/^\d{1,5}(-\d{1,5})?$/)
+  .refine((text) => {
+    const [low = 0, high = low] = text.split('-').map(Number);
+    return low >= 1 && low <= high && high <= 65535;
+  });
+/** Only an IPv4 address or block. Names of Proxmox's address sets are refused. */
+const source = z
+  .string()
+  .max(18)
+  .refine((text) => {
+    const [address = '', bits, ...more] = text.split('/');
+    return isIPv4(address) && more.length === 0 && (bits === undefined || (/^\d{1,2}$/.test(bits) && Number(bits) <= 32));
+  })
+  .transform((text) => (text === '0.0.0.0/0' ? null : text));
+const rule = z
+  .strictObject({
+    protocol: z.enum(['tcp', 'udp', 'icmp']),
+    ports: ports.nullable(),
+    source: source.nullable(),
+    comment: z.string().max(100).regex(/^[^\p{C}]*$/u).default(''),
+  })
+  .refine((r) => r.protocol !== 'icmp' || r.ports === null, { path: ['ports'] });
+const firewallBody = z.strictObject({ enabled: z.boolean(), rules: z.array(rule).max(MAX_RULES) });
 
 export function vmFeatureRoutes(deps: RouteDeps): void {
   const { ctx, vms, actions } = deps;
@@ -78,11 +109,23 @@ export function vmFeatureRoutes(deps: RouteDeps): void {
     return actions.rollback(user, vm, itemOf(req), req.ip);
   });
 
+  change('POST', 'firewall', firewallBody, (user, vm, input, req) => actions.setFirewall(user, vm, input, req.ip));
+
   /** A GET that asks Proxmox about the VM as it is now. */
   const read = (name: string, answer: (vm: VmRow, req: FastifyRequest) => Promise<unknown>) =>
     route(deps, { method: 'GET', url: `/api/vms/:id/${name}`, access: 'user' }, (req, _reply, { user }) => answer(load(req, user, 'view'), req));
 
   read('snapshots', async (vm) => ({ items: listSnapshotRows(ctx.db, vm.id).map(snapshotDto) }));
+  read('firewall', async (vm): Promise<Firewall> => {
+    let clusterFirewall: boolean | null = null;
+    try {
+      clusterFirewall = await ctx.client.clusterFirewallOn();
+    } catch (err) {
+      // Without Sys.Audit on "/" the console cannot tell.
+      if (!(err instanceof PveError || err instanceof PveUnreachable)) throw err;
+    }
+    return { ...securityGroupOf(vm), clusterFirewall };
+  });
   read('live', (vm) => liveOf(ctx, vm));
   read('metrics', async (vm, req) => ({ items: await metricsOf(ctx, vm, parse(metricsQuery, req.query).range) }));
   read('tasks', async (vm) => ({ items: await tasksOf(ctx, vm) }));

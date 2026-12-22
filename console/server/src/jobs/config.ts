@@ -7,6 +7,7 @@ import type { ErrorCode } from '../errors.js';
 import { coresOf, findDisks, listNets, memoryMb } from '../proxmox/parse.js';
 import type { VmConfig } from '../proxmox/types.js';
 import { SIZES } from '../sizes.js';
+import { applyFirewall } from './firewall.js';
 import { finish, type VmPatch } from './outcome.js';
 import { guard, realStatus } from './power.js';
 import { runTask, type TaskSpec } from './run-task.js';
@@ -106,4 +107,5 @@ export async function normalise(ctx: JobCtx, job: JobRow, failure: ErrorCode): P
     Number(c['cores']) === row.cores && Number(c['sockets'] ?? 1) === 1 && memoryMb(c) === row.memory_mb
     && Number(c['onboot'] ?? 0) === row.start_at_boot;
   await runTask(ctx, job, settingsSpec(ctx, params, matches, failure));
+  if (row.firewall !== null) await applyFirewall(ctx, job, failure);
 }

@@ -20,7 +20,7 @@ export interface Injection {
   node?: string;
   /** slow, hold and reply_lost: only requests whose path contains this text. task_fail: the task type. */
   match?: string;
-  /** hold: only requests made this way, e.g. PUT. */
+  /** slow, hold: only requests made this way, e.g. PUT. */
   method?: string;
 }
 

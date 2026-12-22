@@ -1,6 +1,6 @@
 import type {
   AdminStatus, AdminTemplate, AdminUser, ApiErrorBody, Audit, ConsoleTicket, CreatedUser, ErrorInfo,
-  Items, LaunchInput, Limits, Me, MetricPoint, MetricRange, Options, Role, SizeId, Snapshot, SshKey, Vm, VmLive, VmTask,
+  Firewall, FirewallRule, Items, LaunchInput, Limits, Me, MetricPoint, MetricRange, Options, Role, SizeId, Snapshot, SshKey, Vm, VmLive, VmTask,
 } from '../../server/src/api-types.ts';
 
 export class ApiError extends Error {
@@ -89,6 +89,8 @@ export const api = {
   deleteSnapshot: (id: string, item: string) => call<Vm>('DELETE', `${vmPath(id)}/snapshots/${encodeURIComponent(item)}`),
   rollback: (id: string, item: string, confirmName: string) =>
     call<Vm>('POST', `${vmPath(id)}/snapshots/${encodeURIComponent(item)}/rollback`, { confirmName }),
+  firewall: (id: string) => call<Firewall>('GET', `${vmPath(id)}/firewall`),
+  setFirewall: (id: string, enabled: boolean, rules: FirewallRule[]) => call<Vm>('POST', `${vmPath(id)}/firewall`, { enabled, rules }),
   keys: () => call<Items<SshKey>>('GET', '/api/ssh-keys'),
   addKey: (name: string, publicKey: string) => call<SshKey>('POST', '/api/ssh-keys', { name, publicKey }),
   removeKey: (id: number) => call<{ ok: boolean }>('DELETE', `/api/ssh-keys/${id}`),

@@ -29,6 +29,17 @@ export class PveUnreachable extends Error {
   }
 }
 
+export interface PveRule {
+  pos: number;
+  type: string;
+  action: string;
+  enable?: number;
+  proto?: string;
+  dport?: string;
+  source?: string;
+  digest: string;
+}
+
 export interface StorageInfo {
   storage: string;
   node?: string;
@@ -392,6 +403,19 @@ export class ProxmoxClient {
     return this.task('POST', `${this.path(vm)}/snapshot/${enc(name)}/rollback`, { start: '0' });
   }
 
+  async setFirewallOptions(vm: ManagedVm, options: Record<string, string>): Promise<void> {
+    await this.once('PUT', `${this.path(vm)}/firewall/options`, options);
+  }
+
+  /** New rules go to the top of the list. */
+  async addFirewallRule(vm: ManagedVm, rule: Record<string, string>): Promise<void> {
+    await this.once('POST', `${this.path(vm)}/firewall/rules`, rule);
+  }
+
+  async deleteFirewallRule(vm: ManagedVm, pos: number, digest: string): Promise<void> {
+    await this.once('DELETE', `${this.path(vm)}/firewall/rules/${pos}`, { digest });
+  }
+
   destroy(vm: ManagedVm): Promise<string> {
     return this.task('DELETE', this.path(vm), { purge: '1', 'destroy-unreferenced-disks': '0' });
   }
@@ -408,6 +432,20 @@ export class ProxmoxClient {
     const data = (await this.get(`${this.path(vm)}/snapshot`)) as { name: string }[];
     // "current" stands for the VM as it is now and is not a snapshot.
     return data.map((s) => s.name).filter((name) => name !== 'current');
+  }
+
+  async firewallRules(vm: ManagedVm): Promise<PveRule[]> {
+    return (await this.get(`${this.path(vm)}/firewall/rules`)) as PveRule[];
+  }
+
+  async firewallOptions(vm: ManagedVm): Promise<Record<string, string | number>> {
+    return (await this.get(`${this.path(vm)}/firewall/options`)) as Record<string, string | number>;
+  }
+
+  /** Whether the whole cluster's firewall is on. Needs Sys.Audit on "/". The console only ever reads this. */
+  async clusterFirewallOn(): Promise<boolean> {
+    const data = (await this.get('/cluster/firewall/options')) as { enable?: number } | null;
+    return Number(data?.enable ?? 0) > 0;
   }
 
   /** null if the guest agent cannot be asked: not installed, not running, or not permitted. */

@@ -32,6 +32,7 @@ async function setup() {
     'POST /api/vms/:id/snapshots': { path: `/api/vms/${id}/snapshots`, body: { label: 'x' } },
     'DELETE /api/vms/:id/snapshots/:item': { path: `/api/vms/${id}/snapshots/${snapshotId}`, body: {} },
     'POST /api/vms/:id/snapshots/:item/rollback': { path: `/api/vms/${id}/snapshots/${snapshotId}/rollback`, body: { confirmName: 'web' } },
+    'POST /api/vms/:id/firewall': { path: `/api/vms/${id}/firewall`, body: { enabled: true, rules: [] } },
     'POST /api/ssh-keys': { path: '/api/ssh-keys', body: { name: 'laptop', publicKey: 'ssh-ed25519 AAAA' } },
     'DELETE /api/ssh-keys/:id': { path: '/api/ssh-keys/1', body: {} },
     'POST /api/admin/users': { path: '/api/admin/users', body: { username: 'carol', role: 'user' } },

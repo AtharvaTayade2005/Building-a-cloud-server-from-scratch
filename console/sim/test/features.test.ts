@@ -185,3 +185,29 @@ describe('simulator: snapshots and disks', () => {
     expect(sim.state.vms.get(vmid)!.config['unused0']).toBe('vmpool:vm-5000-disk-1');
   });
 });
+
+describe('simulator: firewall', () => {
+  const base = '/nodes/pve1/qemu/5000';
+  it('needs VM.Config.Network to change, puts new rules first, and refuses VM 101', async () => {
+    await start();
+    sim.control.patch(5000, { pool: 'console' });
+    expect(await send('POST', `${base}/firewall/rules`, { type: 'in', action: 'ACCEPT', dport: '22' })).toBe(200);
+    expect(await send('POST', `${base}/firewall/rules`, { type: 'in', action: 'ACCEPT', dport: '80' })).toBe(200);
+    expect((await get(`${base}/firewall/rules`)).data.map((r: any) => r.dport)).toEqual(['80', '22']);
+    expect(await send('DELETE', `${base}/firewall/rules/0`, {})).toBe(200);
+    const rights = sim.state.acl.get('/pool/console')!.privs;
+    sim.control.setAcl('/pool/console', rights.filter((p) => p !== 'VM.Config.Network'));
+    expect(await send('PUT', `${base}/firewall/options`, { enable: '1' })).toBe(403);
+    expect(await send('POST', `${base}/firewall/rules`, { type: 'in', action: 'ACCEPT' })).toBe(403);
+    expect(await send('DELETE', `${base}/firewall/rules/0`)).toBe(403);
+    expect((await get('/nodes/pve3/qemu/101/firewall/rules')).status).toBe(403);
+    expect(await send('PUT', '/nodes/pve3/qemu/101/firewall/options', { enable: '1' })).toBe(403);
+  });
+
+  it('shows the cluster firewall only with Sys.Audit on "/"', async () => {
+    await start();
+    expect((await get('/cluster/firewall/options')).status).toBe(403);
+    sim.control.setAcl('/', ['Sys.Audit'], false);
+    expect((await get('/cluster/firewall/options')).data).toEqual({});
+  });
+});

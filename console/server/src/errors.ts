@@ -63,6 +63,7 @@ export const ERROR_MESSAGES = {
   DISK_FAILED: 'Changing the disk failed.',
   SNAPSHOT_FAILED: 'The snapshot could not be taken or removed.',
   ROLLBACK_FAILED: 'Rolling back to the snapshot failed.',
+  FIREWALL_FAILED: 'The security group could not be applied.',
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_MESSAGES;
@@ -89,6 +90,7 @@ export const STEP_LABELS = {
   snapshot: 'Working on the snapshot',
   rollback: 'Rolling back the disks',
   normalise: "Putting the VM's settings back",
+  firewall: 'Applying the security group',
 } as const;
 
 export type JobStep = keyof typeof STEP_LABELS;

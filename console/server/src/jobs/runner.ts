@@ -9,6 +9,7 @@ import { advanceChangeSize, advanceStartAtBoot } from './config.js';
 import { advanceCreate } from './create.js';
 import { advanceDelete } from './delete.js';
 import { advanceDisk } from './disks.js';
+import { advanceFirewall } from './firewall.js';
 import { advanceStart, advanceStop } from './power.js';
 import { advanceRollback, advanceSnapshot } from './snapshots.js';
 import { Stopped, Superseded, type JobCtx } from './wait-task.js';
@@ -22,6 +23,7 @@ const ADVANCE: Record<JobRow['kind'], (ctx: JobCtx, job: JobRow) => Promise<void
   change_size: advanceChangeSize, start_at_boot: advanceStartAtBoot,
   disk_add: advanceDisk, disk_grow: advanceDisk, disk_remove: advanceDisk,
   snapshot_create: advanceSnapshot, snapshot_delete: advanceSnapshot, rollback: advanceRollback,
+  firewall: advanceFirewall,
 };
 /** Storage work that can take hours. One at a time, so it never holds up Start and Stop. */
 const SLOW_KINDS: ReadonlySet<string> = new Set(['backup_create', 'restore', 'rollback']);
