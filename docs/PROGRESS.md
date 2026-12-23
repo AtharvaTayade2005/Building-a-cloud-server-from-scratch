@@ -918,3 +918,18 @@ install as step 4.4d.
 | `id student` | present, in `wheel` (to be deleted again) |
 | `cloud-init --version` | 24.4-7.el10_2.1.rocky.0.1 |
 | `cloud-init-local`, `cloud-init`, `cloud-config`, `cloud-final` | all `enabled` |
+
+### Step 4.4l: First part of VM 9001's clean-up, repeated. 23 Dec 2026. **Passed; second snapshot still to confirm**
+
+Same commands as steps 4.4e and 4.4f, with explicit approval for deleting `student` and `dvd.repo`.
+
+| Check | Result |
+|-------|--------|
+| `id student`, `ls /home` | no such user; empty |
+| `ls /etc/yum.repos.d` | only Rocky's own files |
+| `systemctl is-enabled sshd` | `disabled` |
+| `date` | correct, shown as IST |
+| `/etc/group`, `/etc/gshadow`, `/etc/passwd`, `/etc/shadow` | all four present |
+
+Decision: no shared admin account inside student VMs. Each user has `sudo` in their own VM, so they could read a shared
+account's password hash or remove the account. VMs are managed from Proxmox and PVE Panel's admin page instead.
