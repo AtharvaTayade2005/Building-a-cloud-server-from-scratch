@@ -1094,3 +1094,19 @@ Container `pve-panel` on the author's laptop; ports 3000 and 3001 only on the la
 
 The 3 warnings are accepted for this trial only, and must be fixed before the pilot: cookies are also sent over plain http
 (`COOKIE_SECURE=false`), the administrator signs in with a password alone, and `INITIAL_ADMIN_PASSWORD` is still set.
+
+### Steps B.7 and B.8: First real VM created by a student account. 23 Dec 2026. **Passed; two points to check**
+
+- Template 9001 offered as `Rocky Linux 10`. The panel lists only 9001, not template 9000 or VM 101. Setup check: 9 OK, no errors.
+- Accounts A and B: 2 servers, 4 cores, 8 GB memory and 80 GB disk each. New accounts cannot create servers until the
+  administrator ticks `Can create servers` under Limits.
+- Students log in on port 3000. The administrator page (3001) refuses them with the same message as a wrong password.
+
+| Check | Result |
+|-------|--------|
+| A creates `a1` with the panel's limited account | works; VM 100, running |
+| Size | 4 cores, 8 GB, 80 GB: A's whole allowance in one VM |
+| Console through the panel | opens; login as the user chosen in the panel works |
+
+To check: whether the VM's file system grew to 80 GB (the template uses LVM), and why the panel shows
+`Install the QEMU guest agent to show addresses` although the agent is installed.
