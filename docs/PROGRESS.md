@@ -877,3 +877,14 @@ deleted, machine ID emptied. VM 9001 was then shut down.
 
 Ways back: repair the disk from the Rocky DVD's rescue mode, using the backup file `/etc/group-` if it is still there; or
 restore the backup of 23 Dec 02:16 and repeat steps 4.4c to 4.4g.
+
+### Step 4.4h: Repair of VM 9001 from the DVD. 23 Dec 2026. **Failed: the installer overwrote VM 9001's disk**
+
+Approved plan: start VM 9001 from the Rocky DVD, open its disk read-only in rescue mode and put `/etc/group` back.
+The graphical installer ran instead of rescue mode, and its installation started (`Creating lvmpv on /dev/sda3`).
+
+- `/dev/sda` there is VM 9001's own virtual disk, not the nodes' boot disk. The nodes, template 9000 and VM 101 are not
+  affected.
+- VM 9001's earlier contents, including today's cloud-init work, are lost.
+- Way back: the backup of VM 9001 from 23 Dec 02:16, then steps 4.4c to 4.4g again.
+- Lesson: take a snapshot before each risky step, so that a mistake can be undone in seconds.
