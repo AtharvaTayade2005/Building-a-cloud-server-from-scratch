@@ -1079,3 +1079,18 @@ Next: run the panel on the laptop against the real cluster, with test accounts o
 | Admin password has at least 12 characters | Yes |
 
 The simulated trial (`panel-demo`) was stopped. Next: start the panel against the real cluster, reachable only from the laptop.
+
+### Step B.6: PVE Panel 1.17.0 connected to the real cluster. 23 Dec 2026, 16:55. **Passed**
+
+Container `pve-panel` on the author's laptop; ports 3000 and 3001 only on the laptop itself; data in the volume `panel_data`.
+
+| Check | Result |
+|-------|--------|
+| Container | `Up`, healthy |
+| Setup check | 6 OK, 3 warnings, no errors |
+| Proxmox 9.3.1 reached, certificate verified, clocks agree | OK |
+| Rights on the pool `customers` | OK |
+| Servers list | 0 servers: the panel cannot see VM 101 |
+
+The 3 warnings are accepted for this trial only, and must be fixed before the pilot: cookies are also sent over plain http
+(`COOKIE_SECURE=false`), the administrator signs in with a password alone, and `INITIAL_ADMIN_PASSWORD` is still set.
