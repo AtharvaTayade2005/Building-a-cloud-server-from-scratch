@@ -742,3 +742,35 @@ Part of the PVMSS 1.1.0 source code was also read. This doesn't replace the A an
 - An open console can stay connected for up to about 30 seconds after a login is revoked. The plan says "at once".
 
 For the real cluster: students are offered every VM size, even one over the limits, so offer only sizes that fit.
+
+### Step A.3: Can PVMSS use `labnet`? 23 Dec 2026. **Stopped before creating any account**
+
+From the code only; the two read-only checks on pve1 have not been run yet.
+
+- PVMSS 1.1.0 lists only networks of type `bridge` (`cluster/proxmox_catalog.go:74`). `labnet` is an SDN VNet, so it
+  should not appear, and it could not be approved. That would leave `vmbr0`, which the plan forbids.
+- No service account, role or token for PVMSS was created on the cluster.
+
+## Track B: PVE Panel
+
+### Step B.0: PVE Panel's code read for SDN support. 23 Dec 2026. **SDN supported, with conditions**
+
+Version read: 1.17.0. Code and README only; nothing was run or installed.
+
+| Question | Finding |
+|----------|---------|
+| Works with SDN? | Yes. It creates its own zone (type `simple`) and one VNet per user (`cu0001`, `cu0002`, ...), with DHCP |
+| Uses `labnet`? | Not in that mode. With `CUSTOMER_NETWORKS=false`, a VM keeps its template's network, without the panel's isolation or DHCP |
+| Several nodes? | New VMs go on the node that holds the template. A `simple` zone is local to each node, so one user's VMs on different nodes can't reach each other |
+| Limits | Totals per user (VMs, cores, memory, disk), with one creation at a time per user |
+| Access to another user's VM or console | Refused with "not found"; every VM and console request checked looks up the owner first |
+| Rights | On the pools `customers` and `templates`, the disk storage and `/sdn`. No `Permissions.Modify` or `User.Modify` |
+
+Conditions and open points:
+- The isolation works only with the Proxmox datacenter firewall on. Until then, users' VMs are not separated.
+- `SDN.Allocate` on `/sdn` also covers `labnet`. Applying its network changes applies every pending SDN change too.
+- It gives VMs a route out through the node (NAT). Ask the admin whether that is allowed.
+- The default address range (`10.100.x.x`) may clash with IIT's `10.x` ranges; choose a private range outside them.
+- It needs a cloud-init template (9001), and `dnsmasq` on the nodes.
+- It has no demo mode. Its own tests use a simulated Proxmox, which could serve for a laptop trial.
+- The README says most of the code was written with AI help and asks users to test the isolation themselves.
