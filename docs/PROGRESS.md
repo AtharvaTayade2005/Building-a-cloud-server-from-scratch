@@ -1110,3 +1110,15 @@ The 3 warnings are accepted for this trial only, and must be fixed before the pi
 
 To check: whether the VM's file system grew to 80 GB (the template uses LVM), and why the panel shows
 `Install the QEMU guest agent to show addresses` although the agent is installed.
+
+### Step B.9: Disk size check in the first student VM. 23 Dec 2026. **Check failed: extra disk space is not usable**
+
+| Check in `a1` (VM 100) | Result |
+|------------------------|--------|
+| `lsblk` | disk `sda` 80G, but partition `sda3` still 30G and the LVM root volume 26.8G |
+| `df -h /` | 27G usable, 25G free |
+
+- Cause: the template's root file system is on LVM, and cloud-init did not enlarge the partition or the LVM volume.
+- Effect: a student is charged for 80 GB in the limits but can use only 27 GB.
+- Plan: test the three grow commands by hand in `a1`, then build them into a corrected template so it happens at start.
+- The `Install the QEMU guest agent` message only means that the VM has no IP address (`labnet` has no DHCP).
