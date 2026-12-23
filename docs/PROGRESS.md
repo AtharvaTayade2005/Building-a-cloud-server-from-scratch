@@ -1159,3 +1159,14 @@ inside each VM at every start). Then (pve1): `qm set 9001 --cicustom "vendor=cep
 
 - Every VM made from 9001 now needs this file at start: do not rename or delete it.
 - It assumes the disk layout of template 9001 (`sda3`, volume group `rlm`). A template with another layout needs its own file.
+
+### Paused, 23 Dec 2026. Where to continue
+
+1. On the laptop: open Docker Desktop, then `docker start pve-panel` (not `docker run`).
+2. On pve1: `ceph -s`, `pvecm status`, and check that the 02:00 backup ran.
+3. Step B.13: student B creates `b1` (1 core, 2 GB, 40 GB). Expect about 35G in `df -h /` without any manual command.
+4. Then: A must not be able to open `b1` or its console; a deleted account must lose access at once.
+
+Waiting for the admin: is the 172.16 private range free, may student VMs use NAT through the nodes, one campus-reachable
+address for the portal (HTTPS), and approval for a pilot with 2-3 students.
+Also open: old logs in template 9000, the 100 Mb/s Ceph link, and the three setup-check warnings before the pilot.
