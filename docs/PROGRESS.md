@@ -826,3 +826,16 @@ Read-only checks on pve1.
 
 The 9001 backup is the way back if the cloud-init work goes wrong. This closes the open item about the 23 Dec backup;
 its contents were not test-restored.
+
+### Step 4.4d: Install cloud-init in VM 9001. 23 Dec 2026. **Passed**
+
+VM 9001 started from pve1; its network card's address was checked in the console before any change.
+Command (VM 9001's console, after a preview): `dnf --repo=dvdb,dvda install cloud-init cloud-utils-growpart`
+
+| Check | Result |
+|-------|--------|
+| Packages | 20 installed from the DVD (25 MB); none removed or replaced |
+| `cloud-init --version` | 24.4-7.el10_2.1.rocky.0.1 |
+| `cloud-init-local`, `cloud-init`, `cloud-config`, `cloud-final` | all `enabled` |
+
+VM 9001 must not be restarted before its clean-up and its cloud-init drive are ready.
