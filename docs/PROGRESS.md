@@ -1065,3 +1065,17 @@ On pve1: role `PanelLabnet` (`SDN.Use`) for `panel@pve`, only on `/sdn/zones/pil
 | pve1's web certificate against `pve-root-ca.pem` | verified, so the panel can keep certificate checking on |
 
 Next: run the panel on the laptop against the real cluster, with test accounts only and without student networks.
+
+### Step B.5: PVE Panel's token and private settings file. 23 Dec 2026. **Passed**
+
+- Token `panel@pve!panel` created on pve1. The author saved it in a settings file on the laptop, outside this repository.
+  The token, the panel's admin password and the session key are not recorded here.
+- pve1's public certificate copied to the laptop, so certificate checking stays on.
+
+| Check (nothing secret shown) | Result |
+|------------------------------|--------|
+| Settings in the file | 12 |
+| Token has the right shape (36 characters) | Yes, on the third try; the first copies missed one character |
+| Admin password has at least 12 characters | Yes |
+
+The simulated trial (`panel-demo`) was stopped. Next: start the panel against the real cluster, reachable only from the laptop.
