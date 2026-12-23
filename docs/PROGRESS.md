@@ -1035,3 +1035,22 @@ With explicit approval (pve1): `qm destroy 903`, after a shutdown.
 | `ethtool nic1` | **100 Mb/s**: the Ceph link is still slow (open item) |
 
 Next: PVE Panel's limited Proxmox account.
+
+### Step B.3: PVE Panel's limited Proxmox account. 23 Dec 2026. **Passed**
+
+On pve1: user `panel@pve` (no password, no token yet), pools `customers` and `templates` (VM 9001), and three roles.
+
+| Role | Where | Rights |
+|------|-------|--------|
+| `PanelCustomer` | `/pool/customers` | create, run, change, snapshot and delete student VMs |
+| `PanelTemplate` | `/pool/templates` | only `VM.Audit` and `VM.Clone` |
+| `PanelStorage` | `/storage/vmpool` | `Datastore.AllocateSpace`, `Datastore.Audit` |
+
+| Check | Result |
+|-------|--------|
+| `pveum acl list` | three entries for `panel@pve`, as above |
+| `pveum user permissions panel@pve` | rights only on the two pools, `/storage/vmpool` and `/vms/9001`; none on `/` or VM 101 |
+
+- Stricter than the README, which gives the panel `PanelCustomer` on the template too, so it could change or delete it.
+- Not needed for Linux VMs and not given: `VM.GuestAgent.Unrestricted`.
+- Rights to create student networks wait for the admin's answer about NAT.
