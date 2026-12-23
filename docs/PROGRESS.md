@@ -953,3 +953,17 @@ time; SSH host keys and NetworkManager's `secret_key` deleted; machine ID emptie
   Rocky creates it again.
 - The clean-up list used on VM 9000 missed the rotated logs (`/var/log/*-20261220`), which hold old logins. Here they were
   deleted. **Template 9000 probably still contains them: fix before any student uses it.**
+
+### Step 4.4n: VM 9001 shut down, cloud-init drive added. 23 Dec 2026. **Passed**
+
+Shut down with the web UI, then (pve1): `qm set 9001 --ide2 vmpool:cloudinit`, `qm set 9001 --ciupgrade 0`
+
+| Check | Result |
+|-------|--------|
+| `qm status 9001` before the change | `stopped` |
+| `ide2` | `vmpool:vm-9001-cloudinit,media=cdrom`; the Rocky DVD is no longer attached |
+| `ciupgrade` | 0, so new VMs do not look for updates at first start (they have no internet) |
+| `boot`, `agent`, `net0`, `scsi0` | unchanged |
+
+Next: test cloud-init on a full copy (VM 903) **before** deleting the two snapshots and converting 9001 to a template,
+so that a problem can still be fixed by going back to a snapshot.
