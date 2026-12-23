@@ -888,3 +888,19 @@ The graphical installer ran instead of rescue mode, and its installation started
 - VM 9001's earlier contents, including today's cloud-init work, are lost.
 - Way back: the backup of VM 9001 from 23 Dec 02:16, then steps 4.4c to 4.4g again.
 - Lesson: take a snapshot before each risky step, so that a mistake can be undone in seconds.
+
+### Step 4.4i: Restore VM 9001 from its backup. 23 Dec 2026. **Passed**
+
+With explicit approval: VM 9001 stopped in the web UI, then the 23 Dec 02:16 backup restored over it (web UI, `cephfs`).
+
+| Check | Result |
+|-------|--------|
+| Backup log | `Finished Backup of VM 9001`, no errors |
+| `zstd -t` on the backup file | whole file read without damage, before anything was overwritten |
+| Restore task | `TASK OK`; 32 GiB in 601 s |
+| `qm status 9001` | `stopped` |
+| `qm config 9001` | `boot: order=scsi0`, same network card address as before, `net0` on `labnet`, 32G disk on `vmpool`, no `lock:` line |
+
+VM 9001 is back to its state before steps 4.4c to 4.4h. It has not been started yet, so its files are still to be checked.
+The restore ran from the web UI because it continues on the server if the laptop's SSH connection drops.
+Next: snapshot `before-cloudinit`, then repeat the cloud-init install and the clean-up. Delete the snapshot before templating.
