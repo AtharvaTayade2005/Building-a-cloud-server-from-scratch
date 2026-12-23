@@ -1146,3 +1146,16 @@ Still to be tested on a new VM.
 | `cephfs` content types | already includes `snippets`, so the disk-grow snippet needs no storage change |
 
 This was the page's own check. The server's check of a request sent directly was tested only in the simulated run (step B.1).
+
+### Step B.12: Disk-grow snippet linked to template 9001. 23 Dec 2026. **Passed; test on a new VM still to do**
+
+File `grow-disk.yaml` in the snippets folder of `cephfs` (cloud-init `bootcmd`: `growpart`, `pvresize`, `lvextend -r`; runs
+inside each VM at every start). Then (pve1): `qm set 9001 --cicustom "vendor=cephfs:snippets/grow-disk.yaml"`
+
+| Check | Result |
+|-------|--------|
+| `md5sum` of the file | matches the checked copy |
+| `qm config 9001` | `cicustom` set, still `template: 1`, disk unchanged |
+
+- Every VM made from 9001 now needs this file at start: do not rename or delete it.
+- It assumes the disk layout of template 9001 (`sda3`, volume group `rlm`). A template with another layout needs its own file.
