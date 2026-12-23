@@ -1023,3 +1023,15 @@ Hardware, read on pve1. The author reports that pve3 and pve4 are the same (not 
 - Likely bottlenecks for students: one hard disk per server for Ceph, and `nic1` last seen at 100 Mbit/s. Not memory or CPU.
 - Student networks: the 172.16 private range is planned, because IIT uses 10.x and pve1 has no route for 172.16.
   Still to be confirmed by the admin, together with NAT, a campus-reachable address for the portal, and the pilot.
+
+### Step 4.4s: Delete test VM 903. 23 Dec 2026. **Passed**
+
+With explicit approval (pve1): `qm destroy 903`, after a shutdown.
+
+| Check | Result |
+|-------|--------|
+| `qm list` | 101, 9000 and 9001, all stopped; no 903 |
+| `rbd ls vmpool` | `base-9000-disk-0`, `base-9001-disk-0`, `vm-101-disk-0`, `vm-9001-cloudinit` |
+| `ethtool nic1` | **100 Mb/s**: the Ceph link is still slow (open item) |
+
+Next: PVE Panel's limited Proxmox account.
