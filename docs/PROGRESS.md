@@ -1122,3 +1122,17 @@ To check: whether the VM's file system grew to 80 GB (the template uses LVM), an
 - Effect: a student is charged for 80 GB in the limits but can use only 27 GB.
 - Plan: test the three grow commands by hand in `a1`, then build them into a corrected template so it happens at start.
 - The `Install the QEMU guest agent` message only means that the VM has no IP address (`labnet` has no DHCP).
+
+### Step B.10: Disk grown by hand in `a1`. 23 Dec 2026. **Passed**
+
+In `a1`'s console: `growpart /dev/sda 3`, `pvresize /dev/sda3`, `lvextend -r -l +100%FREE /dev/rlm/root`, after a dry run.
+
+| Check | Before | After |
+|-------|--------|-------|
+| `sda3` | 30G | 78G |
+| LVM root volume | 26.8G | 74.8G |
+| `df -h /` | 27G | 75G, 72G free |
+
+It worked while the VM was running, without a restart. Planned permanent fix: give template 9001 a small cloud-init
+snippet (`cicustom`, vendor data) that runs these commands at every start, so the template's disk need not be opened again.
+Still to be tested on a new VM.
