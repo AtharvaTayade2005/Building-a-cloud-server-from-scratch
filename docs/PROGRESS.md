@@ -933,3 +933,23 @@ Same commands as steps 4.4e and 4.4f, with explicit approval for deleting `stude
 
 Decision: no shared admin account inside student VMs. Each user has `sudo` in their own VM, so they could read a shared
 account's password hash or remove the account. VMs are managed from Proxmox and PVE Panel's admin page instead.
+
+### Step 4.4m: Final clean-up of VM 9001, repeated. 23 Dec 2026. **Passed; shutdown still to do**
+
+Snapshot `before-final-clean` taken first (15:28, VM running, file systems frozen by the guest agent). Then, in VM 9001's
+console: installer files, history, package cache and logs cleared; root locked; old account-file backups deleted one at a
+time; SSH host keys and NetworkManager's `secret_key` deleted; machine ID emptied.
+
+| Check | Result |
+|-------|--------|
+| `/etc/group`, `/etc/gshadow`, `/etc/passwd`, `/etc/shadow` | all four present; no backups ending in `-` |
+| `passwd -S root` | `L` (locked) |
+| Accounts with a password | none |
+| `ls /etc/ssh` | no `ssh_host_*` files |
+| `wc -c /etc/machine-id` | 0 |
+| `ls /var/log` | no files ending in `-20261220` |
+
+- `/var/log/secure` was deleted instead of an empty misspelled file. It was already empty; check on the test copy that
+  Rocky creates it again.
+- The clean-up list used on VM 9000 missed the rotated logs (`/var/log/*-20261220`), which hold old logins. Here they were
+  deleted. **Template 9000 probably still contains them: fix before any student uses it.**
