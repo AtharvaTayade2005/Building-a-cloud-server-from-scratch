@@ -694,7 +694,7 @@ Left on the cluster: VMs 101, 9000 (template) and 9001; disks `base-9000-disk-0`
 
 ## Track A: PVMSS
 
-### Step A.1: PVMSS demo running on the laptop. 23 Dec 2026. **Started; login still to check**
+### Step A.1: PVMSS demo running on the laptop. 23 Dec 2026. **Passed**
 
 - Docker Desktop for Windows on ARM (Early Access) installed on the author's laptop. Client version 29.10.2.
 - Version: the author chose PVMSS **1.1.0** (released 21 Dec 2026) instead of the planned 1.0.0. The image supports ARM.
@@ -711,3 +711,25 @@ Findings from the README and docs, to settle before connecting PVMSS to the real
 - Its service account gets rights on the whole cluster (`/`), including `Permissions.Modify`. A stolen token could
   probably be used to gain full control.
 - It doesn't support VMs managed by HA, so it can't manage VM 101. Template 9000 is not under HA.
+
+### Step A.2: PVMSS demo used as administrator and as a student. 23 Dec 2026. **In progress; limits still to test**
+
+All on the laptop, with demo data only.
+
+| Check | Result |
+|-------|--------|
+| Log in as the demo administrator | Passed |
+| Approve one bridge | `vmbr0` enabled, `vmbr1` and `vmbr2` disabled (on the real cluster: `labnet` only, never `vmbr0`) |
+| Create a demo student and log in | Passed; only My machines, Activity and Help are shown |
+| Student creates `web1` | Passed; it is on `vmbr0`, the approved bridge |
+| Open the console page | Opens; the demo has no operating system behind it, so a real login is still to be tested |
+| Student opens `/admin/policy` | Passed: sent back to the dashboard |
+| Student login asks for the admin list of bridges | Passed: `Action forbidden` |
+| Limits (cores, memory, disk, third VM, changing a VM) | **Not tested yet** |
+
+Part of the PVMSS 1.1.0 source code was also read. This doesn't replace the A and B tests on the real cluster:
+- The administrator's machine list shows every pool's VMs that carry the `pvmss` tag. A student's list shows only their own pool.
+- Opening the console checks that the VM belongs to the student's pool. A console ticket works once, for 30 seconds,
+  and only for the user and VM it was issued for.
+- The VM quota counts creations still in progress, so simultaneous requests should not get past it.
+- Gap: a refused attempt to open someone else's console is not written to the audit log by that check.
