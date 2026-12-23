@@ -811,3 +811,18 @@ Students A and B each had limits of 2 servers, 4 cores, 8 GB memory and 80 GB di
 
 Still to test on the real cluster: real consoles, traffic between students' VMs, access to the nodes, port 8006 and the BMCs,
 and losing access when an account is removed.
+
+### Step 4.4b: Checks before finishing VM 9001. 23 Dec 2026, 12:12. **Passed**
+
+Read-only checks on pve1.
+
+| Check | Result |
+|-------|--------|
+| `ceph -s` | `HEALTH_OK`, 3 of 3 OSDs up, 97 PGs `active+clean` |
+| `pvecm status` | quorate, 3 of 3 votes |
+| `pvesm list cephfs --content backup` | the 02:00 job on 23 Dec saved VMs 101, 9000 and 9001 (about 2.2 GB each) |
+| `qm status 9001` | `stopped` |
+| `qm config 9001` | `net0` on `labnet`, DVD on `ide2`, `boot: order=scsi0`, no `lock:` line |
+
+The 9001 backup is the way back if the cloud-init work goes wrong. This closes the open item about the 23 Dec backup;
+its contents were not test-restored.
