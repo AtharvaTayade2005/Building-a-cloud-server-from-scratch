@@ -1004,3 +1004,22 @@ With explicit approval (pve1): both snapshots deleted with `qm delsnapshot`, the
 | `rbd ls vmpool` | `base-9000-disk-0`, `base-9001-disk-0`, `vm-101-disk-0`, `vm-9001-cloudinit`, `vm-903-cloudinit`, `vm-903-disk-0` |
 
 **Shared base step 4 (template 9001 for PVE Panel): done.** Test VM 903 is still running; delete it after the password-reset test.
+
+### Step 4.4r: Password reset tested on VM 903; server hardware noted. 23 Dec 2026. **Passed**
+
+- `qm guest passwd 903 tester` (pve1) set a new password through the guest agent, and the login with it worked. A user's
+  forgotten password can therefore be reset from Proxmox, without a shared admin account in the VMs.
+- The author approved deleting VM 903; the deletion is still to be done and checked.
+
+Hardware, read on pve1. The author reports that pve3 and pve4 are the same (not read there).
+
+| Part | Per server |
+|------|------------|
+| Model | Tyrone Systems DIT400TR-28RL |
+| Processor | 2 x Intel Xeon Silver 4214R, 24 cores, 48 threads |
+| Memory | 503 GiB |
+| Disks | 2 x 10.9 TiB Toshiba hard disks (no SSD): one for Proxmox, one for Ceph |
+
+- Likely bottlenecks for students: one hard disk per server for Ceph, and `nic1` last seen at 100 Mbit/s. Not memory or CPU.
+- Student networks: the 172.16 private range is planned, because IIT uses 10.x and pve1 has no route for 172.16.
+  Still to be confirmed by the admin, together with NAT, a campus-reachable address for the portal, and the pilot.
