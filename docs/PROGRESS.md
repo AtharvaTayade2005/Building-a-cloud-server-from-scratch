@@ -967,3 +967,27 @@ Shut down with the web UI, then (pve1): `qm set 9001 --ide2 vmpool:cloudinit`, `
 
 Next: test cloud-init on a full copy (VM 903) **before** deleting the two snapshots and converting 9001 to a template,
 so that a problem can still be fixed by going back to a snapshot.
+
+### Steps 4.4o and 4.4p: cloud-init tested on a copy, VM 903. 23 Dec 2026. **Passed**
+
+VM 903 (`ci-test`) is a full copy of 9001's current state, made in the web UI. First start: no username or address had
+been saved, so the test user did not exist. After a shutdown, `ciuser`, a password (entered by the author) and a private
+test address on `labnet` were set, and VM 903 was started again.
+
+| Check in VM 903 | Result |
+|-----------------|--------|
+| Name | `ci-test`, set by cloud-init |
+| Login as the cloud-init user | works, with the password set in Proxmox |
+| `cloud-init status --wait` | `done` |
+| Network | the test address is set; cloud-init names the card `eth0` instead of `ens18` |
+| `sudo` | works |
+| `wc -c /etc/machine-id` | 33: the copy made its own ID |
+| `passwd -S root` | `L` (locked) |
+| `/var/log/secure` | created again by Rocky |
+| `systemctl is-enabled sshd` | `disabled` |
+| `systemctl --failed` | 0 units |
+
+- `qm guest passwd` reached VM 903 and failed only because the user did not exist, so password resets from Proxmox are
+  not blocked. A successful reset is still to be tested.
+- Not tested: getting an address by DHCP (`labnet` has no DHCP). Test it on PVE Panel's own network.
+- `ciuser`, `cipassword` and `ipconfig0` are not set on 9001.
