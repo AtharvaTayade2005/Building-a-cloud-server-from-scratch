@@ -991,3 +991,16 @@ test address on `labnet` were set, and VM 903 was started again.
   not blocked. A successful reset is still to be tested.
 - Not tested: getting an address by DHCP (`labnet` has no DHCP). Test it on PVE Panel's own network.
 - `ciuser`, `cipassword` and `ipconfig0` are not set on 9001.
+
+### Step 4.4q: Turn VM 9001 into a template. 23 Dec 2026. **Passed**
+
+With explicit approval (pve1): both snapshots deleted with `qm delsnapshot`, then `qm template 9001`.
+
+| Check | Result |
+|-------|--------|
+| `qm status 9001` before converting | `stopped`; not started since its clean-up |
+| `qm listsnapshot 9001`, `qm pending 9001` | only `current`; nothing waiting |
+| `qm config 9001` | `template: 1`, `scsi0: vmpool:base-9001-disk-0` (32G), cloud-init drive on `ide2`, `ciupgrade: 0`, no user or password set |
+| `rbd ls vmpool` | `base-9000-disk-0`, `base-9001-disk-0`, `vm-101-disk-0`, `vm-9001-cloudinit`, `vm-903-cloudinit`, `vm-903-disk-0` |
+
+**Shared base step 4 (template 9001 for PVE Panel): done.** Test VM 903 is still running; delete it after the password-reset test.
