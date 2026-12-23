@@ -712,7 +712,7 @@ Findings from the README and docs, to settle before connecting PVMSS to the real
   probably be used to gain full control.
 - It doesn't support VMs managed by HA, so it can't manage VM 101. Template 9000 is not under HA.
 
-### Step A.2: PVMSS demo used as administrator and as a student. 23 Dec 2026. **In progress; limits still to test**
+### Step A.2: PVMSS demo used as administrator and as a student. 23 Dec 2026. **Passed**
 
 All on the laptop, with demo data only.
 
@@ -725,7 +725,13 @@ All on the laptop, with demo data only.
 | Open the console page | Opens; the demo has no operating system behind it, so a real login is still to be tested |
 | Student opens `/admin/policy` | Passed: sent back to the dashboard |
 | Student login asks for the admin list of bridges | Passed: `Action forbidden` |
-| Limits (cores, memory, disk, third VM, changing a VM) | **Not tested yet** |
+| Student asks for 4 cores (limit 2) | Passed: refused, `CPU cores (4) exceeds the configured maximum (2)` |
+| Student asks for 8 GB memory (limit 4) | Passed: refused |
+| Student asks for a 100 GB disk (limit 40) | Passed: refused |
+| Student asks for a second disk (limit 1) | Passed: refused |
+| Third VM (limit 2) | Passed: `You've reached your machine allowance` |
+| Raise an existing VM to 4 cores | Passed: the form refuses it (`Enter a value between 1 and 2`); the server check was read in the code, not tested |
+| Student deletes their own VM | Works, and frees a place in the 2-VM limit |
 
 Part of the PVMSS 1.1.0 source code was also read. This doesn't replace the A and B tests on the real cluster:
 - The administrator's machine list shows every pool's VMs that carry the `pvmss` tag. A student's list shows only their own pool.
@@ -733,3 +739,6 @@ Part of the PVMSS 1.1.0 source code was also read. This doesn't replace the A an
   and only for the user and VM it was issued for.
 - The VM quota counts creations still in progress, so simultaneous requests should not get past it.
 - Gap: a refused attempt to open someone else's console is not written to the audit log by that check.
+- An open console can stay connected for up to about 30 seconds after a login is revoked. The plan says "at once".
+
+For the real cluster: students are offered every VM size, even one over the limits, so offer only sizes that fit.
