@@ -1054,3 +1054,14 @@ On pve1: user `panel@pve` (no password, no token yet), pools `customers` and `te
 - Stricter than the README, which gives the panel `PanelCustomer` on the template too, so it could change or delete it.
 - Not needed for Linux VMs and not given: `VM.GuestAgent.Unrestricted`.
 - Rights to create student networks wait for the admin's answer about NAT.
+
+### Step B.4: PVE Panel's account may use `labnet`. 23 Dec 2026. **Passed**
+
+On pve1: role `PanelLabnet` (`SDN.Use`) for `panel@pve`, only on `/sdn/zones/pilot/labnet`. Copying template 9001 needs it.
+
+| Check | Result |
+|-------|--------|
+| `pveum user permissions panel@pve` | `SDN.Use` on `labnet` and no other SDN right |
+| pve1's web certificate against `pve-root-ca.pem` | verified, so the panel can keep certificate checking on |
+
+Next: run the panel on the laptop against the real cluster, with test accounts only and without student networks.
