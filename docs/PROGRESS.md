@@ -774,3 +774,21 @@ Conditions and open points:
 - It needs a cloud-init template (9001), and `dnsmasq` on the nodes.
 - It has no demo mode. Its own tests use a simulated Proxmox, which could serve for a laptop trial.
 - The README says most of the code was written with AI help and asks users to test the isolation themselves.
+
+### Step B.1: PVE Panel 1.17.0 tried against its simulated Proxmox. 23 Dec 2026. **Passed in Claude's cloud container; laptop trial next**
+
+No real server was involved. Limits for users A and B: 2 VMs, 4 cores, 8 GB memory, 80 GB disk each.
+
+| Check | Result |
+|-------|--------|
+| The project's own unit and API tests | 112 of 112 passed |
+| 5 cores, 16 GB memory, 100 GB disk | each refused, with the right limit named |
+| 3 creations sent at the same moment | 1 accepted, 2 refused |
+| Third VM | refused: `servers (2 allowed)` |
+| A opens B's VM, its console, or deletes it | refused: `Server not found` |
+| A's login used on the administrator page's API | refused |
+| Networks | A on `cu0001`, B on `cu0002`, both with `firewall=1` |
+
+- The simulation doesn't carry network traffic, so whether VMs can reach each other is **not** tested.
+- No "disable account" setting was found, only deleting a user. The plan's test for disabled accounts needs a decision.
+- The published image could not be downloaded in the cloud container; the same code was run directly instead.
