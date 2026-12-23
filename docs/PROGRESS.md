@@ -691,3 +691,23 @@ VM 902's console.
 Left on the cluster: VMs 101, 9000 (template) and 9001; disks `base-9000-disk-0`, `vm-101-disk-0`, `vm-9001-disk-0`.
 
 **Shared base step 4 (template 9000 for PVMSS): done.** VM 9001 for PVE Panel still needs `cloud-init` and its own clean-up.
+
+## Track A: PVMSS
+
+### Step A.1: PVMSS demo running on the laptop. 23 Dec 2026. **Started; login still to check**
+
+- Docker Desktop for Windows on ARM (Early Access) installed on the author's laptop. Client version 29.10.2.
+- Version: the author chose PVMSS **1.1.0** (released 21 Dec 2026) instead of the planned 1.0.0. The image supports ARM.
+- Started with `PVMSS_CLUSTER_SOURCE=fake` (built-in demo data, no link to the cluster), reachable only from the laptop.
+  The session key was generated on the laptop and is not recorded.
+
+| Check | Result |
+|-------|--------|
+| `docker ps` | `pvmss-demo` is `Up`, port 50000 on the laptop only |
+| `docker logs pvmss-demo` | `version=1.1.0`, `clusterSource=fake`, `server ready` |
+| One `ERROR` in the log | `cluster unreachable` for `offline-demo`, one of three demo clusters; by its name, meant to be offline |
+
+Findings from the README and docs, to settle before connecting PVMSS to the real cluster:
+- Its service account gets rights on the whole cluster (`/`), including `Permissions.Modify`. A stolen token could
+  probably be used to gain full control.
+- It doesn't support VMs managed by HA, so it can't manage VM 101. Template 9000 is not under HA.
