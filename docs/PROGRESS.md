@@ -792,3 +792,22 @@ No real server was involved. Limits for users A and B: 2 VMs, 4 cores, 8 GB memo
 - The simulation doesn't carry network traffic, so whether VMs can reach each other is **not** tested.
 - No "disable account" setting was found, only deleting a user. The plan's test for disabled accounts needs a decision.
 - The published image could not be downloaded in the cloud container; the same code was run directly instead.
+
+### Step B.2: PVE Panel 1.17.0 trial on the laptop. 23 Dec 2026. **Passed**
+
+The published ARM image ran against PVE Panel's simulated Proxmox; no real server was involved.
+Students A and B each had limits of 2 servers, 4 cores, 8 GB memory and 80 GB disk.
+
+| Check | Result |
+|-------|--------|
+| Administrator login, one template offered, two students created | Passed |
+| A and B each create a server | Passed |
+| A's list | only A's own server |
+| A opens B's server data by changing the address | `Server not found` |
+| A opens B's console by changing the address | `Server not found`, no connection |
+| A asks for 4 cores with 2 left | the form refuses it (`must be less than or equal to 2`) |
+| A creates a second server | allowed |
+| A creates a third server | refused: `you already have 2 of 2 servers` |
+
+Still to test on the real cluster: real consoles, traffic between students' VMs, access to the nodes, port 8006 and the BMCs,
+and losing access when an account is removed.
