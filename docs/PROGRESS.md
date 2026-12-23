@@ -1136,3 +1136,13 @@ In `a1`'s console: `growpart /dev/sda 3`, `pvresize /dev/sda3`, `lvextend -r -l 
 It worked while the VM was running, without a restart. Planned permanent fix: give template 9001 a small cloud-init
 snippet (`cicustom`, vendor data) that runs these commands at every start, so the template's disk need not be opened again.
 Still to be tested on a new VM.
+
+### Step B.11: Limits test with A's allowance used up. 23 Dec 2026. **Passed**
+
+| Check | Result |
+|-------|--------|
+| A's plan after `a1` | 1 of 2 servers, 0 cores, 0 GB memory and 0 GB disk left |
+| A opens `New server` | refused: no cores, memory or disk space left |
+| `cephfs` content types | already includes `snippets`, so the disk-grow snippet needs no storage change |
+
+This was the page's own check. The server's check of a request sent directly was tested only in the simulated run (step B.1).
