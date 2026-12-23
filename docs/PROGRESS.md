@@ -856,3 +856,24 @@ own user, so a shared `student` account with a weak starting password is not wan
 | Accounts with a usable password | only `root` |
 
 Left for the final clean-up: `anaconda-ks.cfg`, installer logs, shell history, SSH host keys, machine ID, root's password.
+
+### Step 4.4g: Final clean-up of VM 9001. 23 Dec 2026. **Check failed: `/etc/group` deleted by mistake; repair pending**
+
+Done with explicit approval in VM 9001's console: installer files, history and logs removed, root locked, SSH host keys
+deleted, machine ID emptied. VM 9001 was then shut down.
+
+- **Mistake:** the command to delete the old password-file backups was typed with `/etc/group` instead of `/etc/group-`,
+  so the real group file was deleted. The name after it (`gshadow` or `gshadow-`) is cut off in the screenshot.
+- The planned checks did not cover `/etc/group`, so they passed. It was noticed from the screenshot, after the shutdown.
+- Only VM 9001 is affected. The nodes, template 9000 and VM 101 are not.
+- **Do not start VM 9001 from its own disk** until `/etc/group` is back.
+
+| Check | Result |
+|-------|--------|
+| `passwd -S root` | `L` (locked) |
+| Accounts with a password in `/etc/shadow` | none |
+| `ls /etc/ssh` | no `ssh_host_*` files |
+| `wc -c /etc/machine-id` | number cut off in the screenshot; check again |
+
+Ways back: repair the disk from the Rocky DVD's rescue mode, using the backup file `/etc/group-` if it is still there; or
+restore the backup of 23 Dec 02:16 and repeat steps 4.4c to 4.4g.
