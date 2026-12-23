@@ -904,3 +904,17 @@ With explicit approval: VM 9001 stopped in the web UI, then the 23 Dec 02:16 bac
 VM 9001 is back to its state before steps 4.4c to 4.4h. It has not been started yet, so its files are still to be checked.
 The restore ran from the web UI because it continues on the server if the laptop's SSH connection drops.
 Next: snapshot `before-cloudinit`, then repeat the cloud-init install and the clean-up. Delete the snapshot before templating.
+
+### Steps 4.4j and 4.4k: Snapshot, then cloud-init installed again in VM 9001. 23 Dec 2026. **Passed**
+
+Commands: `qm snapshot 9001 before-cloudinit` (pve1, VM stopped), `qm start 9001`, then in VM 9001's console the same
+install as step 4.4d.
+
+| Check | Result |
+|-------|--------|
+| `qm listsnapshot 9001` | `before-cloudinit`, 15:15 |
+| Restored VM starts, root can log in | Yes |
+| `/etc/group`, `/etc/gshadow`, `/etc/passwd`, `/etc/shadow` | all four present |
+| `id student` | present, in `wheel` (to be deleted again) |
+| `cloud-init --version` | 24.4-7.el10_2.1.rocky.0.1 |
+| `cloud-init-local`, `cloud-init`, `cloud-config`, `cloud-final` | all `enabled` |
