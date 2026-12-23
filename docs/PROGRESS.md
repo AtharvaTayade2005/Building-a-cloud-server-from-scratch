@@ -839,3 +839,20 @@ Command (VM 9001's console, after a preview): `dnf --repo=dvdb,dvda install clou
 | `cloud-init-local`, `cloud-init`, `cloud-config`, `cloud-final` | all `enabled` |
 
 VM 9001 must not be restarted before its clean-up and its cloud-init drive are ready.
+
+### Step 4.4e and 4.4f: First part of VM 9001's clean-up. 23 Dec 2026. **Passed**
+
+In VM 9001's console: unmounted the DVD; `systemctl disable --now sshd`; `timedatectl set-timezone Asia/Kolkata`.
+Then, with explicit approval: `userdel -r student` and `rm /etc/yum.repos.d/dvd.repo`. PVE Panel gives each VM its
+own user, so a shared `student` account with a weak starting password is not wanted here. Template 9000 keeps its own.
+
+| Check | Result |
+|-------|--------|
+| `date` | correct, shown as IST |
+| `systemctl is-enabled sshd` | `disabled` |
+| `/etc/cloud/cloud.cfg` | `disable_root: true`, `ssh_pwauth: false`, `preserve_hostname: false`, default user `cloud-user` |
+| `id student`, `ls /home` | no such user; empty |
+| `ls /etc/yum.repos.d` | only Rocky's own files |
+| Accounts with a usable password | only `root` |
+
+Left for the final clean-up: `anaconda-ks.cfg`, installer logs, shell history, SSH host keys, machine ID, root's password.
