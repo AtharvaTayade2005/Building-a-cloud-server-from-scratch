@@ -1288,3 +1288,15 @@ Not yet known: Ceph's own state, and whether the failed copy left `vm-110-cloudi
   and systemd stopped trying at 16:27. There is no sign of a disk fault. The clock-jump idea from C.2a is dropped.
 - Most likely cause of the restarts, not proven: the network went down, pve1 and pve3 lost quorum, and the HA watchdog
   reset both within 8 seconds of each other. pve4 was not reset. To confirm from the logs, and with the admin (switch).
+
+### Step C.2c: Start the OSDs again. 24 Dec 2026. **Passed; managers, MDS and the cephfs mount still to do**
+
+With approval: `systemctl reset-failed` and `systemctl start` for `ceph-osd@1` on pve3; `osd.0` on pve1 is up as well.
+
+| Check | Result |
+|-------|--------|
+| Ceph network, pve1 to pve3 and pve4 | 0% packet loss |
+| `ceph -s` | 3 of 3 OSDs up and in; all 97 PGs `active+clean`, some being scrubbed; no degraded objects |
+| `rbd ls vmpool` | answers again; every VM's disk is there and nothing is left of VM 110 |
+| Still failed on pve1 | `ceph-mds@pve1`, `ceph-mgr@pve1`, mount of `cephfs` |
+| Still failed on pve3 | `ceph-mds@pve3`, `ceph-mgr@pve3` |
