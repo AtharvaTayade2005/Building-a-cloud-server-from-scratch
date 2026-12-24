@@ -1240,3 +1240,12 @@ The addresses themselves are not written here.
 | `ping -c 3` to each | `Destination Host Unreachable` reported by pve1 itself, 100% loss: no machine answered on the local network |
 
 A machine that is switched off would look the same, so the admin's confirmation is needed before either address is used.
+
+The author reports that the admin confirmed the portal's address (24 Dec). The other address, meant for student internet
+access, stays unused until the admin has answered the NAT question.
+
+## Track C: The portal on its own VM
+
+Approved plan, 24 Dec 2026: C.2 create VM 110 `portal`; C.3 first start and SSH; C.4 Docker; C.5 panel image 1.17.0 (amd64);
+C.6 move the data and settings; C.7 HTTPS; C.8 clear the setup check's warnings; C.9 final test without laptop or internet.
+Closed to real students until the firewall and safety tests have passed.
