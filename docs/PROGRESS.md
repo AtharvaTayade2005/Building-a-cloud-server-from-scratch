@@ -1274,3 +1274,17 @@ Not yet known: Ceph's own state, and whether the failed copy left `vm-110-cloudi
 - `vmpool` needs 2 copies (`min_size` 2) before it reads or writes, so Ceph stopped all access to protect the data.
 - `osd.2` is up and holds the remaining copy. **Do not restart pve4, and do not lower `min_size`.**
 - To find out: did pve3 restart too, why, and why the OSDs did not start again.
+
+### Step C.2b: Why pve1 and pve3 restarted and their OSDs stayed down. 24 Dec 2026. **Finding**
+
+| Check (read-only) | pve1 | pve3 | pve4 |
+|-------------------|------|------|------|
+| Running since | today 16:11:20 | today 16:11:28 | 16 Dec |
+| End of the previous run | `crash` (no clean shutdown) | `crash` | - |
+| Clock | agrees with the others | agrees | agrees |
+| OSD service | failed 16:27:16, `failed to fetch mon config` | failed 16:27:23, same message | up |
+
+- pve1's log shows both network links coming up only at about 16:35. The OSDs could not reach the monitors before that,
+  and systemd stopped trying at 16:27. There is no sign of a disk fault. The clock-jump idea from C.2a is dropped.
+- Most likely cause of the restarts, not proven: the network went down, pve1 and pve3 lost quorum, and the HA watchdog
+  reset both within 8 seconds of each other. pve4 was not reset. To confirm from the logs, and with the admin (switch).
