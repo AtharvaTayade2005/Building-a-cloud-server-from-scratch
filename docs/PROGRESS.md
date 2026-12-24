@@ -1300,3 +1300,16 @@ With approval: `systemctl reset-failed` and `systemctl start` for `ceph-osd@1` o
 | `rbd ls vmpool` | answers again; every VM's disk is there and nothing is left of VM 110 |
 | Still failed on pve1 | `ceph-mds@pve1`, `ceph-mgr@pve1`, mount of `cephfs` |
 | Still failed on pve3 | `ceph-mds@pve3`, `ceph-mgr@pve3` |
+
+### Step C.2d: Start the managers and MDS again. 24 Dec 2026. **Passed**
+
+With approval: `systemctl reset-failed` and `start` for `ceph-mds` and `ceph-mgr` on pve1 and pve3.
+
+| Check (pve1) | Result |
+|--------------|--------|
+| `ceph -s` | `HEALTH_OK`; manager on pve4 with standbys pve3 and pve1; MDS 1 up, 2 standby; 97 PGs `active+clean` |
+| `pvesm status` | `cephfs`, `local`, `local-lvm` and `vmpool` all `active`; `cephfs` was mounted again by itself |
+| Snippets folder | `grow-disk.yaml` is there |
+
+Lesson: after a network outage during start-up, the Ceph services do not try again by themselves. Check `ceph -s` after
+every restart of a node, and start any failed Ceph service. Next: the cause of the restarts, then retry step C.2.
