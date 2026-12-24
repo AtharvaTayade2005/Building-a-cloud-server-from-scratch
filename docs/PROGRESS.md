@@ -1249,3 +1249,15 @@ access, stays unused until the admin has answered the NAT question.
 Approved plan, 24 Dec 2026: C.2 create VM 110 `portal`; C.3 first start and SSH; C.4 Docker; C.5 panel image 1.17.0 (amd64);
 C.6 move the data and settings; C.7 HTTPS; C.8 clear the setup check's warnings; C.9 final test without laptop or internet.
 Closed to real students until the firewall and safety tests have passed.
+
+### Step C.2: Create VM 110 from template 9001. 24 Dec 2026. **Stopped: Ceph does not answer in time**
+
+| Check (pve1) | Result |
+|--------------|--------|
+| `pvesh get /cluster/nextid --vmid 110` | 110 is free |
+| `qm clone 9001 110 ...` | failed on the small cloud-init drive: `'storage-vmpool'-locked command timed out` |
+| `qm list` | no VM 110 |
+| `rbd ls vmpool` | **no answer; stopped with Ctrl+C.** The same command worked earlier today |
+| `ethtool nic1` | 100 Mb/s, link detected |
+
+Not yet known: Ceph's own state, and whether the failed copy left `vm-110-cloudinit` behind. No retry until this is clear.
