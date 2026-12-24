@@ -1215,3 +1215,17 @@ This tests the portal only. Network traffic between student VMs is a separate te
 - Resetting a password does **not** end a login that is already open; it lasts until it expires.
 - To lock someone out and keep their VMs: reset the password, then restart the panel with a new `JWT_SECRET`. That logs
   everyone out and closes open consoles. To be tested before the pilot.
+
+### Step B.15: Delete student B while B is logged in. 24 Dec 2026. **Passed; open console not reported**
+
+With explicit approval: account B and its VM `b1` (102) deleted from the panel's administrator page.
+
+| Check | Result |
+|-------|--------|
+| B presses F5 | back at the login page: access lost at once |
+| B logs in again | refused, `Email or password is incorrect` |
+| `qm list` | 100 (`a1`), 101, 9000 and 9001 remain; 102 is gone |
+| `rbd ls vmpool` | no disk of 102 left; the other VMs' disks are all there |
+| Panel's rights on VMs | only 100 and 9001; nothing on 101 or 9000 |
+
+Not reported by the author: how quickly `b1`'s open console closed. Check it again in the next test with an open console.
