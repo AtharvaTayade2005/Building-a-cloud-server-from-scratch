@@ -1229,3 +1229,14 @@ With explicit approval: account B and its VM `b1` (102) deleted from the panel's
 | Panel's rights on VMs | only 100 and 9001; nothing on 101 or 9000 |
 
 Not reported by the author: how quickly `b1`'s open console closed. Check it again in the next test with an open console.
+
+### Step C.1: Are the two new management addresses in use? 24 Dec 2026. **No answer from either; assignment still to be confirmed**
+
+The author has one address for the portal's web page (port 443) and one marked "cluster" (purpose not clear yet).
+The addresses themselves are not written here.
+
+| Check (pve1) | Result |
+|--------------|--------|
+| `ping -c 3` to each | `Destination Host Unreachable` reported by pve1 itself, 100% loss: no machine answered on the local network |
+
+A machine that is switched off would look the same, so the admin's confirmation is needed before either address is used.
