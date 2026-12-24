@@ -1181,3 +1181,14 @@ Also open: old logs in template 9000, the 100 Mb/s Ceph link, and the three setu
 
 New student VMs are included in the nightly backup automatically. The four backups took over 25 minutes in all, so the
 night's work grows with every student VM (open item with the slow Ceph link).
+
+### Step B.13: Student B creates `b1`; automatic disk growth tested. 24 Dec 2026. **Passed**
+
+| Check | Result |
+|-------|--------|
+| B creates `b1` (40 GB disk) through the panel | works, running |
+| Login as the user chosen in the panel | works |
+| `cloud-init status` | `done` |
+| `df -h /` with no manual command | 35G: the snippet from step B.12 grew the disk by itself |
+
+The extra disk space problem from step B.9 is fixed for new VMs made from template 9001.
