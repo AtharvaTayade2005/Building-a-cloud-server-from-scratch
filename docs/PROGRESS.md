@@ -1192,3 +1192,18 @@ night's work grows with every student VM (open item with the slow Ceph link).
 | `df -h /` with no manual command | 35G: the snippet from step B.12 grew the disk by itself |
 
 The extra disk space problem from step B.9 is fixed for new VMs made from template 9001.
+
+### Step B.14: Student A tries to reach student B's VM through the portal. 24 Dec 2026. **Passed**
+
+Logged in as A, with B's VM `b1` (ID 102) running on the real cluster:
+
+| A's attempt | Result |
+|-------------|--------|
+| Look at the server list | only `a1` |
+| Open `a1`'s own data (control test) | works |
+| Open `b1`'s data by its ID | `Server not found` |
+| Open `b1`'s console page by its ID | `Server not found`, no screen |
+| Send a shutdown command for `b1` directly | 404 `Server not found`; `b1` stayed `running` |
+
+A first round with the placeholder text instead of the number did not count and was repeated.
+This tests the portal only. Network traffic between student VMs is a separate test.
