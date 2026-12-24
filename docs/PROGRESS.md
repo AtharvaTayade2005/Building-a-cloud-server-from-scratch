@@ -1261,3 +1261,16 @@ Closed to real students until the firewall and safety tests have passed.
 | `ethtool nic1` | 100 Mb/s, link detected |
 
 Not yet known: Ceph's own state, and whether the failed copy left `vm-110-cloudinit` behind. No retry until this is clear.
+
+### Step C.2a: Why Ceph does not answer. 24 Dec 2026. **Finding: two of three OSDs are down; cause still open**
+
+| Check (pve1, read-only) | Result |
+|-------------------------|--------|
+| `ceph -s` | `HEALTH_WARN`, 1 of 3 OSDs up, all 97 PGs inactive, 3 of 3 monitors in quorum |
+| `ceph osd tree` | `osd.0` (pve1) and `osd.1` (pve3) down; `osd.2` (pve4) up |
+| Manager and MDS | only pve4's manager is listed (up 2 days), no standbys; pve1's and pve3's are missing |
+| pve1's kernel log | disk detection at 16:11:32, network links up at 16:34:55: **pve1 was restarted today**, and the 23-minute gap points to a clock jump or a long wait |
+
+- `vmpool` needs 2 copies (`min_size` 2) before it reads or writes, so Ceph stopped all access to protect the data.
+- `osd.2` is up and holds the remaining copy. **Do not restart pve4, and do not lower `min_size`.**
+- To find out: did pve3 restart too, why, and why the OSDs did not start again.
