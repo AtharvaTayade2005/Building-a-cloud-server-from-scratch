@@ -1369,3 +1369,9 @@ The login user is `portalname` (set by the author; the plan said `portaladmin`).
 | `ip -br addr` | `eth0` is up with the portal's address |
 | `df -h /` | 35G: the disk grew by itself |
 | `date` | right time and time zone |
+
+### Step C.3b: SSH from the laptop to VM 110. 24 Dec 2026. **The network works; login refused**
+
+- The laptop reaches the VM's SSH service, so nothing on the campus network blocks the portal's address on port 22.
+- `Permission denied (publickey,...)`: the VM accepts no password over SSH, only keys. The password itself is fine.
+- Decision: keep password login off and use an SSH key, added on the Cloud-Init page. A key cannot be guessed.
