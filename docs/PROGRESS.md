@@ -1313,3 +1313,19 @@ With approval: `systemctl reset-failed` and `start` for `ceph-mds` and `ceph-mgr
 
 Lesson: after a network outage during start-up, the Ceph services do not try again by themselves. Check `ceph -s` after
 every restart of a node, and start any failed Ceph service. Next: the cause of the restarts, then retry step C.2.
+
+### Step C.2e: Logs around the restart. 24 Dec 2026. **Cause narrowed down; new finding about pve1's boot disk**
+
+| Log (read-only) | Result |
+|-----------------|--------|
+| pve4 | 16:05:06 both network links down at the same moment; 16:05:12 quorum lost |
+| pve1, pve3 (previous run) | last lines at 15:43, nothing unusual about a shutdown; no quorum or watchdog message |
+| `ha-manager status` (17:21) | quorum OK; VM 101 stopped; all three nodes' HA agents idle, watchdog on standby |
+
+- The switch stopped at 16:05 and came back at about 16:35. Both the management and the Ceph network depend on it.
+- **Corrects C.2b:** the HA watchdog is now less likely, because no HA VM was running and the nodes' agents are idle.
+  A power cut that hit the switch, pve1 and pve3, but not pve4, fits better. Not proven: check the BMC event logs.
+- The last minutes of a log can be missing after a hard stop, so the missing messages prove nothing by themselves.
+- **pve1's log, 15:43:14: `smartd: /dev/sda, 16 Currently unreadable (pending) sectors`.** `sda` is pve1's Proxmox
+  system disk. It was reported before the outage. Check `sda` and `sdb` on all three nodes before going on.
+- Alert mails from the nodes are not delivered, because the servers have no internet.
