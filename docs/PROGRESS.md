@@ -1346,3 +1346,14 @@ every restart of a node, and start any failed Ceph service. Next: the cause of t
 - The VMs' data is on the `sdb` disks, which show no problem. All disks have run for about 2.7 years.
 - pve1's `sda`: check weekly. Plan a replacement if the number rises, or if reallocated or uncorrectable sectors appear.
 - Change to the plan: VM 110 goes on **pve4**, which has a healthy system disk and stayed up during today's outage.
+
+### Step C.2, second try: VM 110 created on pve4. 24 Dec 2026. **Passed except the login, which is still to be set**
+
+| Check (pve4) | Result |
+|--------------|--------|
+| `qm list` | 110 `portal`, stopped, 4096 MiB, 40 GiB disk |
+| `net0` | on `vmbr0` |
+| `ipconfig0` | the portal's confirmed address and the network's gateway |
+| `cicustom` | `grow-disk.yaml` |
+| Ping to the portal's address before the first start | no answer, so no running machine uses it |
+| `ciuser` | **missing**: set the user and password on the Cloud-Init page before the first start |
