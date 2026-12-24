@@ -1357,3 +1357,15 @@ every restart of a node, and start any failed Ceph service. Next: the cause of t
 | `cicustom` | `grow-disk.yaml` |
 | Ping to the portal's address before the first start | no answer, so no running machine uses it |
 | `ciuser` | **missing**: set the user and password on the Cloud-Init page before the first start |
+
+### Step C.3a: First start of VM 110. 24 Dec 2026. **Passed; SSH from the laptop still to do**
+
+The login user is `portalname` (set by the author; the plan said `portaladmin`). It stays as it is.
+
+| Check (VM 110's console) | Result |
+|--------------------------|--------|
+| Login | works |
+| `cloud-init status` | `done` |
+| `ip -br addr` | `eth0` is up with the portal's address |
+| `df -h /` | 35G: the disk grew by itself |
+| `date` | right time and time zone |
