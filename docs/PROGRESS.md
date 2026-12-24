@@ -1207,3 +1207,11 @@ Logged in as A, with B's VM `b1` (ID 102) running on the real cluster:
 
 A first round with the placeholder text instead of the number did not count and was repeated.
 This tests the portal only. Network traffic between student VMs is a separate test.
+
+### Note: ending a student's access in PVE Panel 1.17.0 (from its code). 24 Dec 2026
+
+- There is no "disable" button. **Deleting a customer also deletes every VM they created.**
+- After a deletion, the next request with an old login is refused, because the account is checked on every request.
+- Resetting a password does **not** end a login that is already open; it lasts until it expires.
+- To lock someone out and keep their VMs: reset the password, then restart the panel with a new `JWT_SECRET`. That logs
+  everyone out and closes open consoles. To be tested before the pilot.
