@@ -1170,3 +1170,14 @@ inside each VM at every start). Then (pve1): `qm set 9001 --cicustom "vendor=cep
 Waiting for the admin: is the 172.16 private range free, may student VMs use NAT through the nodes, one campus-reachable
 address for the portal (HTTPS), and approval for a pilot with 2-3 students.
 Also open: old logs in template 9000, the 100 Mb/s Ceph link, and the three setup-check warnings before the pilot.
+
+### Checks at the start of the day. 24 Dec 2026. **Passed**
+
+| Check (pve1, read-only) | Result |
+|-------------------------|--------|
+| `ceph -s` | `HEALTH_OK`, 3 of 3 OSDs up, 97 PGs `active+clean` |
+| `pvecm status` | quorate, 3 of 3 votes |
+| Backups from 24 Dec 02:00 | VMs 100 (`a1`), 101, 9000 and 9001, about 2.2 GB each |
+
+New student VMs are included in the nightly backup automatically. The four backups took over 25 minutes in all, so the
+night's work grows with every student VM (open item with the slow Ceph link).
