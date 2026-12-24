@@ -1329,3 +1329,20 @@ every restart of a node, and start any failed Ceph service. Next: the cause of t
 - **pve1's log, 15:43:14: `smartd: /dev/sda, 16 Currently unreadable (pending) sectors`.** `sda` is pve1's Proxmox
   system disk. It was reported before the outage. Check `sda` and `sdb` on all three nodes before going on.
 - Alert mails from the nodes are not delivered, because the servers have no internet.
+
+### Step C.2f: Disk health on all three nodes. 24 Dec 2026. **One disk to watch: pve1's system disk**
+
+`smartctl -H -A` (read-only) on `sda` (Proxmox) and `sdb` (Ceph) of each node:
+
+| Disk | Overall | Pending | Reallocated | Uncorrectable | Cable errors (CRC) | Hours |
+|------|---------|---------|-------------|---------------|--------------------|-------|
+| pve1 `sda` | PASSED | **16** | 0 | 0 | 0 | 23083 |
+| pve1 `sdb` | PASSED | 0 | 0 | 0 | 0 | 24665 |
+| pve3 `sda` | PASSED | 0 | 0 | 0 | 0 | 24114 |
+| pve3 `sdb` | PASSED | 0 | 0 | 0 | 0 | 23720 |
+| pve4 `sda` | PASSED | 0 | 0 | 0 | 0 | 25236 |
+| pve4 `sdb` | PASSED | 0 | 0 | 0 | 0 | 23037 |
+
+- The VMs' data is on the `sdb` disks, which show no problem. All disks have run for about 2.7 years.
+- pve1's `sda`: check weekly. Plan a replacement if the number rises, or if reallocated or uncorrectable sectors appear.
+- Change to the plan: VM 110 goes on **pve4**, which has a healthy system disk and stayed up during today's outage.
